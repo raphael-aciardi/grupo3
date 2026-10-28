@@ -36,6 +36,7 @@ descrever('API com banco real (e2e)', () => {
     process.env.DATABASE_URL_UNPOOLED = URL_TESTE;
     process.env.NODE_ENV = 'test';
     process.env.BLOB_READ_WRITE_TOKEN = '';
+    process.env.BLOB_STORE_ID = '';
     process.env.PASTA_FOTOS_LOCAL = mkdtempSync(join(tmpdir(), 'gv-e2e-'));
 
     // Banco limpo com as migrations do projeto.

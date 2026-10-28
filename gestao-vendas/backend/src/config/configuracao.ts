@@ -12,6 +12,8 @@ export const configuracao = registerAs('app', () => {
     porta: Number(process.env.PORT ?? 3000),
     corsOrigem: process.env.CORS_ORIGEM || undefined,
     blobToken: process.env.BLOB_READ_WRITE_TOKEN || undefined,
+    // Conexão nova da Vercel: BLOB_STORE_ID + token OIDC injetado na função (sem read-write token).
+    blobStoreId: process.env.BLOB_STORE_ID || undefined,
     pastaFotosLocal: process.env.PASTA_FOTOS_LOCAL || join(tmpdir(), 'gestao-vendas-fotos'),
   };
 });

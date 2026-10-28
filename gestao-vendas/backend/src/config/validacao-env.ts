@@ -40,6 +40,10 @@ export class VariaveisAmbiente {
 
   @IsOptional()
   @IsString()
+  BLOB_STORE_ID?: string;
+
+  @IsOptional()
+  @IsString()
   PASTA_FOTOS_LOCAL?: string;
 
   @IsOptional()
@@ -56,8 +60,10 @@ export function validarAmbiente(config: Record<string, unknown>): VariaveisAmbie
   const erros = validateSync(variaveis, { skipMissingProperties: false, whitelist: false });
   const mensagens = [...new Set(erros.flatMap((e) => Object.values(e.constraints ?? {})))];
   const producao = variaveis.NODE_ENV === 'production' || limpo.VERCEL === '1';
-  if (producao && !variaveis.BLOB_READ_WRITE_TOKEN) {
-    mensagens.push('Defina BLOB_READ_WRITE_TOKEN em produção (fotos no Vercel Blob)');
+  if (producao && !variaveis.BLOB_READ_WRITE_TOKEN && !variaveis.BLOB_STORE_ID) {
+    mensagens.push(
+      'Conecte um Blob Store em produção: defina BLOB_STORE_ID (conexão da Vercel com OIDC) ou BLOB_READ_WRITE_TOKEN',
+    );
   }
   if (mensagens.length > 0) {
     throw new Error(`Variáveis de ambiente inválidas:\n- ${mensagens.join('\n- ')}`);

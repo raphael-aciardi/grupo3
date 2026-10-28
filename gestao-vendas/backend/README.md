@@ -81,7 +81,8 @@ Copie `.env.example` para `.env`:
 |---|---|
 | `DATABASE_URL` | conexão em pool (Neon: host `-pooler`) usada pela API |
 | `DATABASE_URL_UNPOOLED` | conexão direta usada pelo Prisma Migrate (localmente pode ser igual à `DATABASE_URL`) |
-| `BLOB_READ_WRITE_TOKEN` | Vercel Blob. **Obrigatória em produção**; sem ela em dev, fotos vão para a pasta temporária e são servidas em `/api/fotos-locais/...` |
+| `BLOB_STORE_ID` | Vercel Blob pela conexão nova da Vercel (autentica com o token OIDC da função). Em produção é preciso esta **ou** a `BLOB_READ_WRITE_TOKEN` |
+| `BLOB_READ_WRITE_TOKEN` | Vercel Blob pelo token clássico. Sem nenhuma das duas em dev, fotos vão para a pasta temporária e são servidas em `/api/fotos-locais/...` |
 | `SENHA_INICIAL` / `NOME_INICIAL` | usadas só pelo seed |
 | `NODE_ENV`, `PORT` | `development` / `3000` por padrão |
 | `DATABASE_URL_TESTE` | banco descartável para `npm run test:e2e` |
@@ -155,7 +156,9 @@ Passos:
 2. Adicione a integração **Neon** (Storage → Create Database) com **Custom Prefix `DATABASE`**:
    ela cria `DATABASE_URL` (pool) e `DATABASE_URL_UNPOOLED` (direta), as duas variáveis que o
    Prisma lê, sem nenhuma configuração manual. Marque "Create database branch" só para **Preview**.
-3. Crie um **Blob Store** (Storage → Blob) ligado ao projeto (cria `BLOB_READ_WRITE_TOKEN`).
+3. Crie um **Blob Store** (Storage → Blob) ligado ao projeto. A conexão atual da Vercel cria
+   `BLOB_STORE_ID` (e `BLOB_WEBHOOK_PUBLIC_KEY`, não usada aqui); a API autentica com o token OIDC
+   da função. Se o projeto tiver `BLOB_READ_WRITE_TOKEN`, ele também funciona.
 4. Não defina `NODE_ENV=production` no painel (o `npm ci` do build pularia as devDependencies);
    na Vercel (`VERCEL=1`) a API já se comporta como produção (cookie `Secure`, Swagger desligado,
    Blob obrigatório). Para criar o usuário, rode o seed
