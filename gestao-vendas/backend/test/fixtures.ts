@@ -1,0 +1,7 @@
+/** PNG 1x1 válido (assinatura correta), para testar upload. */
+export const PNG_1X1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  'base64',
+);
+
+export const GIF_1X1 = Buffer.from('R0lGODlhAQABAAAAACw=', 'base64');
