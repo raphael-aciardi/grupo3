@@ -1,0 +1,21 @@
+# Dependências e artefatos gerados
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Segredos (os .env.example e os .env.development/.env.production do front, sem segredos, são versionados)
+.env
+.env.local
+.env.*.local
+*.local
+
+# Vercel e logs
+.vercel/
+*.log
+npm-debug.log*
+
+# Sistema operacional e arquivos temporários do Office
+.DS_Store
+Thumbs.db
+~$*

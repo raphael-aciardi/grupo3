@@ -1,0 +1,22 @@
+{
+  "name": "projeto-gestao-vendas",
+  "private": true,
+  "description": "Atalhos para rodar o front-end e o back-end a partir da raiz do projeto",
+  "scripts": {
+    "postinstall": "npm --prefix gestao-vendas/frontend install && npm --prefix gestao-vendas/backend install",
+    "dev": "npm --prefix gestao-vendas/frontend run dev",
+    "build": "npm --prefix gestao-vendas/frontend run build",
+    "preview": "npm --prefix gestao-vendas/frontend run preview",
+    "lint": "npm --prefix gestao-vendas/frontend run lint",
+    "test": "npm --prefix gestao-vendas/frontend run test",
+    "dev:api": "npm --prefix gestao-vendas/backend run start:dev",
+    "build:api": "npm --prefix gestao-vendas/backend run build",
+    "start:api": "npm --prefix gestao-vendas/backend run start:prod",
+    "lint:api": "npm --prefix gestao-vendas/backend run lint",
+    "test:api": "npm --prefix gestao-vendas/backend test",
+    "test:e2e:api": "npm --prefix gestao-vendas/backend run test:e2e",
+    "migrate:api": "npm --prefix gestao-vendas/backend run prisma:migrate",
+    "seed:api": "npm --prefix gestao-vendas/backend run seed",
+    "seed:demo:api": "npm --prefix gestao-vendas/backend run seed:demo"
+  }
+}
