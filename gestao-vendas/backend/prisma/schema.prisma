@@ -12,8 +12,9 @@ datasource db {
   provider  = "postgresql"
   // Conexão em pool (Neon: host com "-pooler"), usada pela API.
   url       = env("DATABASE_URL")
-  // Conexão direta, usada pelo Prisma Migrate.
-  directUrl = env("DIRECT_URL")
+  // Conexão direta, usada pelo Prisma Migrate. A integração Neon da Vercel cria esta
+  // variável em cada ambiente (e em cada branch de preview), sem configuração manual.
+  directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 enum StatusComissao {

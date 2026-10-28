@@ -80,7 +80,7 @@ Copie `.env.example` para `.env`:
 | Variável | Uso |
 |---|---|
 | `DATABASE_URL` | conexão em pool (Neon: host `-pooler`) usada pela API |
-| `DIRECT_URL` | conexão direta usada pelo Prisma Migrate (localmente pode ser igual à `DATABASE_URL`) |
+| `DATABASE_URL_UNPOOLED` | conexão direta usada pelo Prisma Migrate (localmente pode ser igual à `DATABASE_URL`) |
 | `BLOB_READ_WRITE_TOKEN` | Vercel Blob. **Obrigatória em produção**; sem ela em dev, fotos vão para a pasta temporária e são servidas em `/api/fotos-locais/...` |
 | `SENHA_INICIAL` / `NOME_INICIAL` | usadas só pelo seed |
 | `NODE_ENV`, `PORT` | `development` / `3000` por padrão |
@@ -111,7 +111,7 @@ Da raiz do projeto: `npm run dev:api`, `npm run build:api`, `npm run test:api`, 
 `npm run seed:api`.
 
 **Com Neon**: crie um branch de desenvolvimento e use a URL com `-pooler` em `DATABASE_URL` e a
-direta em `DIRECT_URL` (ambas com `?sslmode=require`).
+direta em `DATABASE_URL_UNPOOLED` (ambas com `?sslmode=require`).
 
 **Sem Neon (PostgreSQL local)**: qualquer PostgreSQL 14+ serve, por exemplo com Docker:
 
@@ -119,7 +119,7 @@ direta em `DIRECT_URL` (ambas com `?sslmode=require`).
 docker run -d --name gv-postgres -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16
 # .env
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/gestao_vendas"
-DIRECT_URL="postgresql://postgres:postgres@localhost:5432/gestao_vendas"
+DATABASE_URL_UNPOOLED="postgresql://postgres:postgres@localhost:5432/gestao_vendas"
 DATABASE_URL_TESTE="postgresql://postgres:postgres@localhost:5432/gestao_vendas_teste"
 ```
 
@@ -150,15 +150,17 @@ O projeto da Vercel usa como **Root Directory a pasta `gestao-vendas/`** (que te
 
 Passos:
 
-1. Importe o repositório na Vercel e defina o Root Directory `gestao-vendas`.
-2. Adicione a integração **Neon** (cria `DATABASE_URL` e a conexão direta; confira que
-   `DIRECT_URL` aponta para o host sem `-pooler`).
+1. Importe o repositório na Vercel, defina o Root Directory `gestao-vendas` e o preset **Other**
+   (o `vercel.json` define instalação, build e saída; deixe as sobrescritas desligadas).
+2. Adicione a integração **Neon** (Storage → Create Database) com **Custom Prefix `DATABASE`**:
+   ela cria `DATABASE_URL` (pool) e `DATABASE_URL_UNPOOLED` (direta), as duas variáveis que o
+   Prisma lê, sem nenhuma configuração manual. Marque "Create database branch" só para **Preview**.
 3. Crie um **Blob Store** (Storage → Blob) ligado ao projeto (cria `BLOB_READ_WRITE_TOKEN`).
 4. Não defina `NODE_ENV=production` no painel (o `npm ci` do build pularia as devDependencies);
    na Vercel (`VERCEL=1`) a API já se comporta como produção (cookie `Secure`, Swagger desligado,
    Blob obrigatório). Para criar o usuário, rode o seed
    uma vez a partir da sua máquina apontando para o banco de produção:
-   `DATABASE_URL=... DIRECT_URL=... SENHA_INICIAL=... npm run seed` (depois apague `SENHA_INICIAL`).
+   `DATABASE_URL=... DATABASE_URL_UNPOOLED=... SENHA_INICIAL=... npm run seed` (depois apague `SENHA_INICIAL`).
 5. Faça o deploy. O front usa a API em `/api` (mesmo domínio, cookie sem CORS).
 
 > As migrations rodam no build. Se usar Preview Deployments, dê a eles um branch próprio do Neon

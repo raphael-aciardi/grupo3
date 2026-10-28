@@ -32,7 +32,7 @@ export class VariaveisAmbiente {
 
   @IsOptional()
   @IsString()
-  DIRECT_URL?: string;
+  DATABASE_URL_UNPOOLED?: string;
 
   @IsOptional()
   @IsString()

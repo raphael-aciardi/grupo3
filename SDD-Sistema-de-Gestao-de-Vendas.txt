@@ -293,9 +293,9 @@ Testes
 Implantação
 - Repositório Git com backend/ (NestJS) e frontend/ (React com Vite), ambos em TypeScript.
 - Hospedagem na Vercel: o front como site estático e a API NestJS como função serverless no mesmo projeto, sob /api. Mesmo domínio, então o cookie de sessão funciona sem CORS.
-- Banco PostgreSQL no Neon, pela integração da Vercel; a conexão fica em DATABASE_URL, com SSL; a conexão direta, usada pelas migrations, fica em DIRECT_URL.
+- Banco PostgreSQL no Neon, pela integração da Vercel; a conexão fica em DATABASE_URL, com SSL; a conexão direta, usada pelas migrations, fica em DATABASE_URL_UNPOOLED. As duas são criadas pela integração do Neon (prefixo DATABASE), inclusive num branch próprio do banco para cada preview.
 - Fotos no Vercel Blob; o token fica em BLOB_READ_WRITE_TOKEN. A função serverless não tem disco permanente, então nenhum arquivo é salvo no servidor.
-- No deploy, prisma generate gera o Prisma Client e prisma migrate deploy aplica as migrations pela conexão direta (DIRECT_URL); prisma db seed cria o primeiro usuário.
+- No deploy, prisma generate gera o Prisma Client e prisma migrate deploy aplica as migrations pela conexão direta (DATABASE_URL_UNPOOLED); prisma db seed cria o primeiro usuário.
 - Desenvolvimento local com Node.js 20 ou superior e um branch do Neon só para desenvolvimento.
 - Cópia de segurança: restauração por ponto no tempo do Neon; as fotos ficam no Blob.
 

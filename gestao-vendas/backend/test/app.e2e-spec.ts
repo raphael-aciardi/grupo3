@@ -33,7 +33,7 @@ descrever('API com banco real (e2e)', () => {
 
   beforeAll(async () => {
     process.env.DATABASE_URL = URL_TESTE;
-    process.env.DIRECT_URL = URL_TESTE;
+    process.env.DATABASE_URL_UNPOOLED = URL_TESTE;
     process.env.NODE_ENV = 'test';
     process.env.BLOB_READ_WRITE_TOKEN = '';
     process.env.PASTA_FOTOS_LOCAL = mkdtempSync(join(tmpdir(), 'gv-e2e-'));
