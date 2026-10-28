@@ -1,10 +1,13 @@
 import { Injectable } from '@nestjs/common';
+import type { Papel } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { deveRenovar, expiracaoAPartirDe, gerarTokenSessao, hashToken } from './domain/sessao';
 
 export interface SessaoValida {
   sessaoId: number;
   usuarioId: number;
+  papel: Papel;
+  deveTrocarSenha: boolean;
   /** true quando a expiração foi empurrada (o cookie deve ser regravado). */
   renovada: boolean;
 }
@@ -29,10 +32,20 @@ export class SessoesService {
     return token;
   }
 
-  /** Confere o token e renova a expiração (30 minutos sem uso). */
+  /**
+   * Confere o token e renova a expiração (30 minutos sem uso). Relê o usuário junto,
+   * para que desativar ou mudar o papel valha já na requisição seguinte.
+   */
   async validar(token: string, agora = new Date()): Promise<SessaoValida | null> {
-    const sessao = await this.prisma.sessao.findUnique({ where: { tokenHash: hashToken(token) } });
+    const sessao = await this.prisma.sessao.findUnique({
+      where: { tokenHash: hashToken(token) },
+      include: { usuario: { select: { papel: true, ativo: true, deveTrocarSenha: true } } },
+    });
     if (!sessao || sessao.expiraEm.getTime() <= agora.getTime()) return null;
+    if (!sessao.usuario.ativo) {
+      await this.prisma.sessao.deleteMany({ where: { usuarioId: sessao.usuarioId } });
+      return null;
+    }
 
     let renovada = false;
     if (deveRenovar(sessao.expiraEm, agora)) {
@@ -42,7 +55,13 @@ export class SessoesService {
       });
       renovada = true;
     }
-    return { sessaoId: sessao.id, usuarioId: sessao.usuarioId, renovada };
+    return {
+      sessaoId: sessao.id,
+      usuarioId: sessao.usuarioId,
+      papel: sessao.usuario.papel,
+      deveTrocarSenha: sessao.usuario.deveTrocarSenha,
+      renovada,
+    };
   }
 
   async encerrar(token: string): Promise<void> {
@@ -52,5 +71,10 @@ export class SessoesService {
   /** Depois de trocar a senha, derruba as outras sessões abertas. */
   async encerrarOutras(usuarioId: number, sessaoAtualId: number): Promise<void> {
     await this.prisma.sessao.deleteMany({ where: { usuarioId, id: { not: sessaoAtualId } } });
+  }
+
+  /** Ao desativar o usuário ou redefinir a senha dele, derruba todas as sessões. */
+  async encerrarTodas(usuarioId: number): Promise<void> {
+    await this.prisma.sessao.deleteMany({ where: { usuarioId } });
   }
 }

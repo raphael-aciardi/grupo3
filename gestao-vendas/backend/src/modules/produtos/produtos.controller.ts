@@ -16,11 +16,13 @@ import {
   ApiConsumes,
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { UsuarioAtual, type SessaoAtual } from '../../common/decorators/usuario-atual.decorator';
 import { IdPipe } from '../../common/pipes/id.pipe';
 import {
   ArquivoFoto,
@@ -54,8 +56,11 @@ export class ProdutosController {
 
   @Get()
   @ApiOkResponse({ type: ProdutoRespostaDto, isArray: true })
-  listar(@Query() filtro: FiltroProdutosDto): Promise<ProdutoRespostaDto[]> {
-    return this.produtos.listar(filtro);
+  listar(
+    @UsuarioAtual() sessao: SessaoAtual,
+    @Query() filtro: FiltroProdutosDto,
+  ): Promise<ProdutoRespostaDto[]> {
+    return this.produtos.listar(sessao, filtro);
   }
 
   @Post()
@@ -65,10 +70,11 @@ export class ProdutosController {
   @ApiCreatedResponse({ type: ProdutoRespostaDto })
   @ApiBadRequestResponse({ description: 'Dados inválidos (erros por campo)' })
   criar(
+    @UsuarioAtual() sessao: SessaoAtual,
     @ParteJson('produto') dados: CriarProdutoDto,
     @ArquivoFoto(new FotoPipe({ obrigatoria: true })) foto: FotoEnviada,
   ): Promise<ProdutoRespostaDto> {
-    return this.produtos.criar(dados, foto);
+    return this.produtos.criar(sessao, dados, foto);
   }
 
   @Put(':id')
@@ -77,19 +83,22 @@ export class ProdutosController {
   @ApiBody(CORPO_MULTIPART)
   @ApiOkResponse({ type: ProdutoRespostaDto })
   @ApiNotFoundResponse({ description: 'Produto não encontrado' })
+  @ApiForbiddenResponse({ description: 'Produto de outro usuário (o admin só visualiza)' })
   atualizar(
+    @UsuarioAtual() sessao: SessaoAtual,
     @Param('id', IdPipe) id: number,
     @ParteJson('produto') dados: AtualizarProdutoDto,
     @ArquivoFoto(new FotoPipe({ obrigatoria: false })) foto: FotoEnviada | undefined,
   ): Promise<ProdutoRespostaDto> {
-    return this.produtos.atualizar(id, dados, foto);
+    return this.produtos.atualizar(sessao, id, dados, foto);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Produto desativado (não é apagado)' })
   @ApiNotFoundResponse({ description: 'Produto não encontrado' })
-  desativar(@Param('id', IdPipe) id: number): Promise<void> {
-    return this.produtos.desativar(id);
+  @ApiForbiddenResponse({ description: 'Produto de outro usuário (o admin só visualiza)' })
+  desativar(@UsuarioAtual() sessao: SessaoAtual, @Param('id', IdPipe) id: number): Promise<void> {
+    return this.produtos.desativar(sessao, id);
   }
 }

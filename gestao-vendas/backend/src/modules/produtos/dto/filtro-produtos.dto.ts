@@ -1,10 +1,14 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import { FiltroUsuario } from '../../../common/dto/filtro-dono.dto';
 import { TextoOpcional } from '../../../common/validacao/decoradores';
 
-/** GET /produtos?busca&categoria&fornecedor&ativo */
+/** GET /produtos?busca&categoria&fornecedor&ativo&usuario */
 export class FiltroProdutosDto {
+  @FiltroUsuario()
+  usuario?: number;
+
   @ApiPropertyOptional({ description: 'Busca no nome, na categoria ou no fornecedor' })
   @TextoOpcional()
   @IsOptional()

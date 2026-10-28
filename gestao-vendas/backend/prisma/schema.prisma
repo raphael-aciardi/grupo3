@@ -3,7 +3,7 @@
 // Dinheiro em NUMERIC(12,2) e percentuais em NUMERIC(5,2): nunca ponto flutuante.
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
   // "native" para o desenvolvimento; "rhel-openssl-3.0.x" é o runtime das funções da Vercel.
   binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
@@ -22,17 +22,33 @@ enum StatusComissao {
   RECEBIDA
 }
 
-/// Usuário único do sistema (o acesso é só por senha).
+/// ADMIN gerencia os usuários e vê os dados de todos; VENDEDOR vê só os próprios.
+enum Papel {
+  ADMIN
+  VENDEDOR
+}
+
+/// Usuários do sistema (login + senha). Nunca são apagados, só desativados.
 model Usuario {
   id               Int       @id @default(autoincrement())
   nome             String
+  /// Minúsculo e único; usado no login.
+  login            String    @unique
   senhaHash        String    @map("senha_hash")
+  papel            Papel     @default(VENDEDOR)
+  /// Desativado não entra; os dados dele ficam.
+  ativo            Boolean   @default(true)
+  /// Ligado na criação e na redefinição de senha pelo admin: exige trocar a senha.
+  deveTrocarSenha  Boolean   @default(false) @map("deve_trocar_senha")
   /// Senhas erradas seguidas; zera no acerto ou quando o bloqueio começa.
   tentativasFalhas Int       @default(0) @map("tentativas_falhas")
   /// Fim do bloqueio de login (5 minutos após 5 senhas erradas).
   bloqueadoAte     DateTime? @map("bloqueado_ate") @db.Timestamptz(3)
   criadoEm         DateTime  @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm     DateTime  @updatedAt @map("atualizado_em") @db.Timestamptz(3)
   sessoes          Sessao[]
+  produtos         Produto[]
+  vendas           Venda[]
 
   @@map("usuario")
 }
@@ -54,6 +70,9 @@ model Sessao {
 
 model Produto {
   id                 Int      @id @default(autoincrement())
+  /// Dono do produto.
+  usuarioId          Int      @map("usuario_id")
+  usuario            Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
   nome               String
   categoria          String
   fornecedor         String
@@ -68,11 +87,15 @@ model Produto {
   vendas             Venda[]
 
   @@index([ativo])
+  @@index([usuarioId, ativo])
   @@map("produto")
 }
 
 model Venda {
   id            Int       @id @default(autoincrement())
+  /// Dono da venda: sempre igual a produto.usuarioId (garantido no service).
+  usuarioId     Int       @map("usuario_id")
+  usuario       Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
   produtoId     Int       @map("produto_id")
   produto       Produto   @relation(fields: [produtoId], references: [id], onDelete: Restrict)
   dataVenda     DateTime  @map("data_venda") @db.Date
@@ -88,6 +111,7 @@ model Venda {
 
   @@index([dataVenda])
   @@index([produtoId])
+  @@index([usuarioId, dataVenda])
   @@map("venda")
 }
 

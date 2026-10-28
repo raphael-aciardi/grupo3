@@ -6,6 +6,7 @@ import {
   ComissaoRespostaDto,
   paraComissaoResposta,
 } from '../../comissoes/dto/comissao-resposta.dto';
+import { DonoRespostaDto, paraDonoResposta } from '../../usuarios/dto/usuario-resposta.dto';
 
 /** VendaDetalhada do front: venda + dados do produto + comissão embutida. */
 export class VendaRespostaDto {
@@ -23,9 +24,15 @@ export class VendaRespostaDto {
   @ApiProperty({ description: 'Foto do produto (campo extra; o front usa a lista de produtos)' })
   produtoFotoUrl: string;
   @ApiProperty({ type: ComissaoRespostaDto }) comissao: ComissaoRespostaDto;
+  @ApiProperty({ type: DonoRespostaDto, description: 'Vendedor dono da venda' })
+  dono: DonoRespostaDto;
 }
 
-export type VendaCompleta = Venda & { produto: Produto; comissao: Comissao | null };
+export type VendaCompleta = Venda & {
+  produto: Produto;
+  comissao: Comissao | null;
+  usuario: { id: number; nome: string };
+};
 
 export function paraVendaResposta(venda: VendaCompleta): VendaRespostaDto {
   if (!venda.comissao) {
@@ -44,6 +51,7 @@ export function paraVendaResposta(venda: VendaCompleta): VendaRespostaDto {
     produtoFornecedor: venda.produto.fornecedor,
     produtoFotoUrl: venda.produto.fotoUrl,
     comissao: paraComissaoResposta(venda.comissao),
+    dono: paraDonoResposta(venda.usuario),
   };
   if (venda.observacao) resposta.observacao = venda.observacao;
   if (venda.fotoUrl) resposta.fotoUrl = venda.fotoUrl;

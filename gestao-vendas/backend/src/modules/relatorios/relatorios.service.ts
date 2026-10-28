@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { conferirPeriodo, type PeriodoDto } from '../../common/dto/periodo.dto';
+import type { SessaoAtual } from '../../common/decorators/usuario-atual.decorator';
+import type { FiltroResumoDto } from '../../common/dto/filtro-dono.dto';
+import { conferirPeriodo } from '../../common/dto/periodo.dto';
+import { filtroDoDono } from '../../common/escopo/escopo-dados';
 import { paraDataBanco } from '../../common/util/datas';
 import { decimalParaNumero } from '../../common/util/numeros';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -10,10 +13,13 @@ import type { ResumoRespostaDto } from './resumo-resposta.dto';
 export class RelatoriosService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Somas feitas no banco (NUMERIC exato), pelo período da data da venda. */
-  async resumo(periodo: PeriodoDto = {}): Promise<ResumoRespostaDto> {
+  /**
+   * Somas feitas no banco (NUMERIC exato), pelo período da data da venda, só das vendas
+   * visíveis para a sessão (vendedor: as próprias; admin: todas ou as do `usuario`).
+   */
+  async resumo(sessao: SessaoAtual, periodo: FiltroResumoDto = {}): Promise<ResumoRespostaDto> {
     conferirPeriodo(periodo);
-    const where: Prisma.VendaWhereInput = {};
+    const where: Prisma.VendaWhereInput = { ...filtroDoDono(sessao, periodo.usuario) };
     if (periodo.de || periodo.ate) {
       where.dataVenda = {
         ...(periodo.de ? { gte: paraDataBanco(periodo.de) } : {}),

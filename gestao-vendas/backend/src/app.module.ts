@@ -7,6 +7,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { ComissoesModule } from './modules/comissoes/comissoes.module';
 import { ProdutosModule } from './modules/produtos/produtos.module';
 import { RelatoriosModule } from './modules/relatorios/relatorios.module';
+import { UsuariosModule } from './modules/usuarios/usuarios.module';
 import { VendasModule } from './modules/vendas/vendas.module';
 import { PrismaModule } from './prisma/prisma.module';
 
@@ -21,6 +22,7 @@ import { PrismaModule } from './prisma/prisma.module';
     PrismaModule,
     ArmazenamentoModule,
     AuthModule,
+    UsuariosModule,
     ProdutosModule,
     VendasModule,
     ComissoesModule,

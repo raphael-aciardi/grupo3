@@ -14,11 +14,22 @@ import { SessoesService } from '../src/modules/auth/sessoes.service';
 import { ComissoesService } from '../src/modules/comissoes/comissoes.service';
 import { ProdutosService } from '../src/modules/produtos/produtos.service';
 import { RelatoriosService } from '../src/modules/relatorios/relatorios.service';
+import { UsuariosService } from '../src/modules/usuarios/usuarios.service';
 import { VendasService } from '../src/modules/vendas/vendas.service';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { GIF_1X1, PNG_1X1 } from './fixtures';
+import { GIF_1X1, PNG_1X1, SESSAO_ADMIN, SESSAO_VENDEDOR } from './fixtures';
 
 const COOKIE_VALIDO = 'sessao=token-valido';
+const COOKIE_ADMIN = 'sessao=token-admin';
+const COOKIE_PROVISORIA = 'sessao=token-provisorio';
+/** O que o guard anexa à requisição com COOKIE_VALIDO. */
+const SESSAO = { ...SESSAO_VENDEDOR };
+
+const SESSOES_VALIDAS: Record<string, object> = {
+  'token-valido': SESSAO_VENDEDOR,
+  'token-admin': SESSAO_ADMIN,
+  'token-provisorio': { ...SESSAO_VENDEDOR, deveTrocarSenha: true },
+};
 
 describe('Contrato HTTP (sem banco)', () => {
   let app: NestExpressApplication;
@@ -27,7 +38,7 @@ describe('Contrato HTTP (sem banco)', () => {
   const sessoes = {
     validar: jest.fn((token: string) =>
       Promise.resolve(
-        token === 'token-valido' ? { sessaoId: 7, usuarioId: 1, renovada: true } : null,
+        SESSOES_VALIDAS[token] ? { ...SESSOES_VALIDAS[token], renovada: true } : null,
       ),
     ),
     criar: jest.fn(),
@@ -37,6 +48,7 @@ describe('Contrato HTTP (sem banco)', () => {
   const auth = {
     login: jest.fn(),
     logout: jest.fn(),
+    perfil: jest.fn(),
     atualizarPerfil: jest.fn(),
     alterarSenha: jest.fn(),
   };
@@ -54,6 +66,14 @@ describe('Contrato HTTP (sem banco)', () => {
   };
   const comissoes = { alterarStatus: jest.fn() };
   const relatorios = { resumo: jest.fn() };
+  const usuarios = {
+    listar: jest.fn(),
+    obter: jest.fn(),
+    criar: jest.fn(),
+    atualizar: jest.fn(),
+    desativar: jest.fn(),
+    redefinirSenha: jest.fn(),
+  };
 
   const produtoValido = {
     nome: '  Notebook Dell Inspiron ',
@@ -79,6 +99,8 @@ describe('Contrato HTTP (sem banco)', () => {
       .useValue(comissoes)
       .overrideProvider(RelatoriosService)
       .useValue(relatorios)
+      .overrideProvider(UsuariosService)
+      .useValue(usuarios)
       .compile();
     app = modulo.createNestApplication<NestExpressApplication>({ logger: false });
     configurarApp(app);
@@ -116,18 +138,56 @@ describe('Contrato HTTP (sem banco)', () => {
 
     it('POST /api/login devolve o Usuario e grava o cookie', async () => {
       auth.login.mockResolvedValue({ usuario: { id: 1, nome: 'Bruno' }, token: 'novo-token' });
-      const res = await request(http).post('/api/login').send({ senha: 'segredo' }).expect(200);
+      const res = await request(http)
+        .post('/api/login')
+        .send({ login: ' admin ', senha: 'segredo' })
+        .expect(200);
       expect(res.body).toEqual({ id: 1, nome: 'Bruno' });
-      expect(auth.login).toHaveBeenCalledWith('segredo');
+      expect(auth.login).toHaveBeenCalledWith('admin', 'segredo');
       expect(String(res.headers['set-cookie'])).toMatch(/^sessao=novo-token;.*HttpOnly/);
     });
 
-    it('POST /api/login sem senha: 400 com erro no campo senha', async () => {
-      const res = await request(http).post('/api/login').send({ senha: '' }).expect(400);
+    it('POST /api/login sem login e senha: 400 com erro nos dois campos', async () => {
+      const res = await request(http)
+        .post('/api/login')
+        .send({ login: ' ', senha: '' })
+        .expect(400);
       expect(res.body).toEqual({
         mensagem: 'Dados inválidos',
-        erros: [{ campo: 'senha', mensagem: 'Informe sua senha' }],
+        erros: expect.arrayContaining([
+          { campo: 'login', mensagem: 'Informe seu login' },
+          { campo: 'senha', mensagem: 'Informe sua senha' },
+        ]),
       });
+    });
+
+    it('GET /api/usuario devolve o perfil da sessão', async () => {
+      auth.perfil.mockResolvedValue({ id: 1, nome: 'Bruno' });
+      await request(http)
+        .get('/api/usuario')
+        .set('Cookie', COOKIE_VALIDO)
+        .expect(200, { id: 1, nome: 'Bruno' });
+      expect(auth.perfil).toHaveBeenCalledWith(1);
+    });
+
+    it('senha provisória: 403 TROCA_DE_SENHA_OBRIGATORIA, menos no perfil e na troca de senha', async () => {
+      const res = await request(http)
+        .get('/api/vendas')
+        .set('Cookie', COOKIE_PROVISORIA)
+        .expect(403);
+      expect(res.body).toEqual({
+        codigo: 'TROCA_DE_SENHA_OBRIGATORIA',
+        mensagem: 'Troque sua senha para continuar.',
+      });
+      expect(vendas.listar).not.toHaveBeenCalled();
+
+      auth.perfil.mockResolvedValue({ id: 1 });
+      await request(http).get('/api/usuario').set('Cookie', COOKIE_PROVISORIA).expect(200);
+      await request(http)
+        .put('/api/usuario/senha')
+        .set('Cookie', COOKIE_PROVISORIA)
+        .send({ senhaAtual: 'provisoria', novaSenha: 'nova-senha' })
+        .expect(204);
     });
 
     it('POST /api/logout é público e apaga o cookie (204)', async () => {
@@ -181,7 +241,8 @@ describe('Contrato HTTP (sem banco)', () => {
         .attach('foto', PNG_1X1, { filename: 'foto.png', contentType: 'image/png' })
         .expect(201, { id: 1 });
 
-      const [dados, foto] = produtos.criar.mock.calls[0];
+      const [sessao, dados, foto] = produtos.criar.mock.calls[0];
+      expect(sessao).toEqual(SESSAO);
       expect(dados).toEqual({ ...produtoValido, nome: 'Notebook Dell Inspiron' });
       expect(foto).toEqual({ conteudo: PNG_1X1, tipo: 'image/png', tamanho: PNG_1X1.length });
     });
@@ -281,21 +342,24 @@ describe('Contrato HTTP (sem banco)', () => {
         .set('Cookie', COOKIE_VALIDO)
         .field('produto', JSON.stringify(produtoValido))
         .expect(200);
-      expect(produtos.atualizar).toHaveBeenCalledWith(1, expect.any(Object), undefined);
+      expect(produtos.atualizar).toHaveBeenCalledWith(SESSAO, 1, expect.any(Object), undefined);
     });
 
     it('DELETE desativa e responde 204', async () => {
       await request(http).delete('/api/produtos/3').set('Cookie', COOKIE_VALIDO).expect(204);
-      expect(produtos.desativar).toHaveBeenCalledWith(3);
+      expect(produtos.desativar).toHaveBeenCalledWith(SESSAO, 3);
     });
 
-    it('GET aceita os filtros busca, categoria, fornecedor e ativo', async () => {
+    it('GET aceita os filtros busca, categoria, fornecedor, ativo e usuario', async () => {
       produtos.listar.mockResolvedValue([]);
       await request(http)
-        .get('/api/produtos?busca=note&categoria=Inform%C3%A1tica&fornecedor=Dell&ativo=true')
+        .get(
+          '/api/produtos?busca=note&categoria=Inform%C3%A1tica&fornecedor=Dell&ativo=true&usuario=2',
+        )
         .set('Cookie', COOKIE_VALIDO)
         .expect(200);
-      expect(produtos.listar).toHaveBeenCalledWith({
+      expect(produtos.listar).toHaveBeenCalledWith(SESSAO, {
+        usuario: 2,
         busca: 'note',
         categoria: 'Informática',
         fornecedor: 'Dell',
@@ -315,6 +379,7 @@ describe('Contrato HTTP (sem banco)', () => {
         .send({ ...venda, statusComissao: 'RECEBIDA', observacao: '' })
         .expect(201, { id: 1 });
       expect(vendas.registrar).toHaveBeenCalledWith(
+        SESSAO,
         { ...venda, statusComissao: 'RECEBIDA' },
         undefined,
       );
@@ -332,6 +397,7 @@ describe('Contrato HTTP (sem banco)', () => {
         .attach('foto', PNG_1X1, { filename: 'nota.png', contentType: 'image/png' })
         .expect(201);
       expect(vendas.registrar).toHaveBeenCalledWith(
+        SESSAO,
         venda,
         expect.objectContaining({ tipo: 'image/png' }),
       );
@@ -359,7 +425,7 @@ describe('Contrato HTTP (sem banco)', () => {
         .get('/api/vendas?de=2026-10-01&ate=2026-10-31&produto=2&fornecedor=Dell&status=PENDENTE')
         .set('Cookie', COOKIE_VALIDO)
         .expect(200, []);
-      expect(vendas.listar).toHaveBeenCalledWith({
+      expect(vendas.listar).toHaveBeenCalledWith(SESSAO, {
         de: '2026-10-01',
         ate: '2026-10-31',
         produto: 2,
@@ -385,7 +451,7 @@ describe('Contrato HTTP (sem banco)', () => {
         .set('Cookie', COOKIE_VALIDO)
         .send({ status: 'RECEBIDA', dataRecebimento: '2026-10-25' })
         .expect(200);
-      expect(comissoes.alterarStatus).toHaveBeenCalledWith(4, {
+      expect(comissoes.alterarStatus).toHaveBeenCalledWith(SESSAO, 4, {
         status: 'RECEBIDA',
         dataRecebimento: '2026-10-25',
       });
@@ -404,15 +470,94 @@ describe('Contrato HTTP (sem banco)', () => {
       const resumo = { totalPendente: 1, totalRecebido: 2, totalVendido: 3, quantidadeVendas: 1 };
       relatorios.resumo.mockResolvedValue(resumo);
       await request(http)
-        .get('/api/resumo?de=2026-10-01&ate=2026-10-31')
+        .get('/api/resumo?de=2026-10-01&ate=2026-10-31&usuario=2')
         .set('Cookie', COOKIE_VALIDO)
         .expect(200, resumo);
-      expect(relatorios.resumo).toHaveBeenCalledWith({ de: '2026-10-01', ate: '2026-10-31' });
+      expect(relatorios.resumo).toHaveBeenCalledWith(SESSAO, {
+        de: '2026-10-01',
+        ate: '2026-10-31',
+        usuario: 2,
+      });
     });
 
     it('DELETE /api/vendas/{id}: 204', async () => {
       await request(http).delete('/api/vendas/9').set('Cookie', COOKIE_VALIDO).expect(204);
-      expect(vendas.excluir).toHaveBeenCalledWith(9);
+      expect(vendas.excluir).toHaveBeenCalledWith(SESSAO, 9);
+    });
+  });
+
+  describe('usuários (só ADMIN)', () => {
+    it('vendedor recebe 403 em /api/usuarios', async () => {
+      const res = await request(http).get('/api/usuarios').set('Cookie', COOKIE_VALIDO).expect(403);
+      expect(res.body).toEqual({ mensagem: 'Acesso restrito ao administrador.' });
+      expect(usuarios.listar).not.toHaveBeenCalled();
+    });
+
+    it('admin lista com filtros', async () => {
+      usuarios.listar.mockResolvedValue([]);
+      await request(http)
+        .get('/api/usuarios?busca=ana&papel=VENDEDOR&ativo=false')
+        .set('Cookie', COOKIE_ADMIN)
+        .expect(200, []);
+      expect(usuarios.listar).toHaveBeenCalledWith({
+        busca: 'ana',
+        papel: 'VENDEDOR',
+        ativo: false,
+      });
+    });
+
+    it('POST normaliza o login e valida os campos', async () => {
+      usuarios.criar.mockResolvedValue({ id: 2 });
+      await request(http)
+        .post('/api/usuarios')
+        .set('Cookie', COOKIE_ADMIN)
+        .send({ nome: ' Ana ', login: ' Ana.Souza ', papel: 'VENDEDOR', senha: 'provisoria' })
+        .expect(201, { id: 2 });
+      expect(usuarios.criar).toHaveBeenCalledWith({
+        nome: 'Ana',
+        login: 'ana.souza',
+        papel: 'VENDEDOR',
+        senha: 'provisoria',
+      });
+
+      const res = await request(http)
+        .post('/api/usuarios')
+        .set('Cookie', COOKIE_ADMIN)
+        .send({ nome: 'A', login: 'jo ão', papel: 'CHEFE', senha: '123' })
+        .expect(400);
+      expect(res.body.erros).toEqual(
+        expect.arrayContaining([
+          { campo: 'nome', mensagem: 'Informe o nome (pelo menos 2 letras)' },
+          {
+            campo: 'login',
+            mensagem:
+              'Use de 3 a 40 caracteres: letras sem acento, números, ponto, hífen ou sublinhado',
+          },
+          { campo: 'papel', mensagem: 'Escolha o papel: ADMIN ou VENDEDOR' },
+          { campo: 'senha', mensagem: 'A senha deve ter pelo menos 6 caracteres' },
+        ]),
+      );
+    });
+
+    it('PUT, DELETE e redefinição de senha repassam a sessão e o id', async () => {
+      usuarios.atualizar.mockResolvedValue({ id: 2 });
+      const dados = { nome: 'Ana', login: 'ana', papel: 'ADMIN', ativo: true };
+      await request(http)
+        .put('/api/usuarios/2')
+        .set('Cookie', COOKIE_ADMIN)
+        .send(dados)
+        .expect(200);
+      expect(usuarios.atualizar).toHaveBeenCalledWith(SESSAO_ADMIN, 2, dados);
+
+      await request(http).delete('/api/usuarios/2').set('Cookie', COOKIE_ADMIN).expect(204);
+      expect(usuarios.desativar).toHaveBeenCalledWith(SESSAO_ADMIN, 2);
+
+      await request(http)
+        .put('/api/usuarios/2/senha')
+        .set('Cookie', COOKIE_ADMIN)
+        .send({ novaSenha: 'nova-senha' })
+        .expect(204);
+      expect(usuarios.redefinirSenha).toHaveBeenCalledWith(2, 'nova-senha');
     });
   });
 

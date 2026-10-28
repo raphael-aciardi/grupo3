@@ -11,18 +11,19 @@ backend/
   prisma/
     schema.prisma              usuario, sessao, produto, venda, comissao
     migrations/                Prisma Migrate (inclui CHECKs do SDD)
-    seed.ts                    cria o usuário único (SENHA_INICIAL)
-    seed-demo.ts               opcional: 5 produtos do protótipo + vendas
+    seed.ts                    cria o primeiro administrador (LOGIN_INICIAL, SENHA_INICIAL)
+    seed-demo.ts               opcional: 5 produtos do protótipo + vendas, e um vendedor de demonstração
   src/
     main.ts                    servidor local (porta 3000)
     serverless.ts              handler da função da Vercel (reaproveita a app)
     criar-app.ts / configurar-app.ts   prefixo /api, cookies, ValidationPipe, filtro, Swagger
     config/                    variáveis de ambiente validadas (ConfigModule)
-    common/                    decorators (@Publico, @UsuarioAtual), filtro de erros,
-                               validação, multipart/foto, pipes, utilitários
+    common/                    decorators (@Publico, @UsuarioAtual, @SomenteAdmin), escopo/ (quem vê o quê),
+                               filtro de erros, validação, multipart/foto, pipes, utilitários
     prisma/                    PrismaModule (global) + PrismaService
     modules/
-      auth/                    login só com senha, logout, perfil, senha, sessão no banco, guard global
+      auth/                    login com login e senha, logout, perfil, senha, sessão no banco, guard global
+      usuarios/                gestão de usuários pelo admin (criar, editar, desativar, redefinir senha)
       produtos/                CRUD (DELETE desativa), foto obrigatória
       vendas/                  registro/edição/exclusão + comissão na mesma transação
       comissoes/               PATCH de status; domain/ com o cálculo (decimal exato, HALF_UP)
@@ -37,20 +38,27 @@ backend/
 
 | Método | Rota | Corpo / query | Resposta |
 |---|---|---|---|
-| POST | `/login` | `{ senha }` | `200 Usuario { id, nome }` + cookie `sessao`; `401` senha incorreta; `429` bloqueado |
+| POST | `/login` | `{ login, senha }` | `200 Usuario` + cookie `sessao`; `401` login ou senha incorretos; `429` bloqueado |
 | POST | `/logout` | — | `204` (público; apaga o cookie) |
+| GET | `/usuario` | — | `200 Usuario` da sessão (liberada com senha provisória) |
 | PUT | `/usuario` | `{ nome }` | `200 Usuario` |
-| PUT | `/usuario/senha` | `{ senhaAtual, novaSenha }` | `204` (encerra as outras sessões) |
-| GET | `/produtos` | `?busca&categoria&fornecedor&ativo` | `200 Produto[]` |
+| PUT | `/usuario/senha` | `{ senhaAtual, novaSenha }` | `204` (encerra as outras sessões; libera a senha provisória) |
+| GET | `/usuarios` | `?busca&papel&ativo` | `200 Usuario[]` (só ADMIN) |
+| GET | `/usuarios/{id}` | — | `200 Usuario` (só ADMIN) |
+| POST | `/usuarios` | `{ nome, login, papel, senha }` | `201 Usuario` com senha provisória (só ADMIN) |
+| PUT | `/usuarios/{id}` | `{ nome, login, papel, ativo? }` | `200 Usuario` (só ADMIN) |
+| DELETE | `/usuarios/{id}` | — | `204` (desativa; só ADMIN) |
+| PUT | `/usuarios/{id}/senha` | `{ novaSenha }` | `204` senha provisória; encerra as sessões (só ADMIN) |
+| GET | `/produtos` | `?busca&categoria&fornecedor&ativo&usuario` | `200 Produto[]` |
 | POST | `/produtos` | multipart: `produto` (JSON) + `foto` (obrigatória) | `201 Produto` |
 | PUT | `/produtos/{id}` | multipart: `produto` + `foto` (opcional) | `200 Produto` |
 | DELETE | `/produtos/{id}` | — | `204` (desativa) |
-| GET | `/vendas` | `?de&ate&produto&fornecedor&status` | `200 VendaDetalhada[]` (mais recentes primeiro) |
+| GET | `/vendas` | `?de&ate&produto&fornecedor&status&usuario` | `200 VendaDetalhada[]` (mais recentes primeiro) |
 | POST | `/vendas` | JSON, ou multipart `venda` + `foto` | `201 VendaDetalhada` |
 | PUT | `/vendas/{id}` | JSON, ou multipart `venda` + `foto` | `200 VendaDetalhada` |
 | DELETE | `/vendas/{id}` | — | `204` (comissão em cascata) |
 | PATCH | `/comissoes/{id}` | `{ status, dataRecebimento? }` | `200 Comissao` |
-| GET | `/resumo` | `?de&ate` | `200 { totalPendente, totalRecebido, totalVendido, quantidadeVendas }` |
+| GET | `/resumo` | `?de&ate&usuario` | `200 { totalPendente, totalRecebido, totalVendido, quantidadeVendas }` |
 
 Swagger (fora de produção): `http://localhost:3000/api/docs`.
 
@@ -61,6 +69,12 @@ Swagger (fora de produção): `http://localhost:3000/api/docs`.
 
 ## Regras principais
 
+- **Usuários e papéis** (SDD-Usuarios.md): `VENDEDOR` vê e altera só os próprios produtos, vendas
+  e comissões (ids de outros respondem `404`); `ADMIN` gerencia os usuários e **vê** os dados de
+  todos (filtro `?usuario=<id>`), mas só altera os próprios (`403`). O dono vem sempre da sessão.
+  Usuário nunca é apagado, só desativado (as sessões caem na hora); sempre sobra um admin ativo.
+  Conta criada ou senha redefinida pelo admin é provisória: até trocar, as outras rotas respondem
+  `403 { codigo: "TROCA_DE_SENHA_OBRIGATORIA" }`.
 - **Comissão** = quantidade × valorUnitário × percentual / 100, em 2 casas, **meio para cima**,
   com `decimal.js` (sem ponto flutuante). Percentual copiado do produto na criação; na edição
   recalcula com o percentual guardado. Venda + comissão na mesma `prisma.$transaction`.
@@ -69,7 +83,8 @@ Swagger (fora de produção): `http://localhost:3000/api/docs`.
 - **Sessão**: token aleatório no cookie `sessao` (HttpOnly, SameSite=Lax, Secure em produção);
   o banco guarda só o SHA-256 (tabela `sessao`). Expira após 30 min sem uso (renovação deslizante,
   gravada no máximo 1×/min).
-- **Bloqueio**: 5 senhas erradas seguidas → 5 minutos de bloqueio (`429`), contagem na tabela `usuario`.
+- **Bloqueio**: 5 senhas erradas seguidas do mesmo usuário → 5 minutos de bloqueio (`429`), contagem na tabela `usuario`.
+  Login inexistente responde igual a senha errada (mesma mensagem e mesmo custo de bcrypt).
 - **Fotos**: JPG/PNG/WEBP até 4 MB (abaixo do limite de 4,5 MB por requisição das funções da Vercel), conferidas pelo tipo declarado **e** pela assinatura do arquivo;
   nome gerado (UUID); a antiga é apagada ao trocar.
 
@@ -83,7 +98,7 @@ Copie `.env.example` para `.env`:
 | `DATABASE_URL_UNPOOLED` | conexão direta usada pelo Prisma Migrate (localmente pode ser igual à `DATABASE_URL`) |
 | `BLOB_STORE_ID` | Vercel Blob pela conexão nova da Vercel (autentica com o token OIDC da função). Em produção é preciso esta **ou** a `BLOB_READ_WRITE_TOKEN` |
 | `BLOB_READ_WRITE_TOKEN` | Vercel Blob pelo token clássico. Sem nenhuma das duas em dev, fotos vão para a pasta temporária e são servidas em `/api/fotos-locais/...` |
-| `SENHA_INICIAL` / `NOME_INICIAL` | usadas só pelo seed |
+| `LOGIN_INICIAL` / `SENHA_INICIAL` / `NOME_INICIAL` | usadas só pelo seed (login padrão `admin`) |
 | `NODE_ENV`, `PORT` | `development` / `3000` por padrão |
 | `DATABASE_URL_TESTE` | banco descartável para `npm run test:e2e` |
 | `CORS_ORIGEM` | opcional (front e API ficam no mesmo domínio) |
@@ -97,8 +112,8 @@ cd gestao-vendas/backend
 npm install                    # também roda "prisma generate"
 cp .env.example .env           # e preencha
 npx prisma migrate deploy      # aplica as migrations (ou: npm run prisma:migrate em dev)
-npm run seed                   # cria o usuário com SENHA_INICIAL
-npm run seed:demo              # opcional: produtos do protótipo e vendas
+npm run seed                   # cria o primeiro admin (login LOGIN_INICIAL, padrão "admin")
+npm run seed:demo              # opcional: produtos e vendas, e o vendedor "vendedor.demo"
 npm run start:dev              # http://localhost:3000/api
 ```
 
@@ -135,7 +150,8 @@ npm run build
 
 O e2e roda `prisma migrate reset` no banco de `DATABASE_URL_TESTE` (apaga tudo) e percorre:
 login → produto com foto → venda → listagem com filtros → edição → marcar recebida → resumo →
-exclusão → bloqueio por senha errada.
+exclusão → vários usuários (isolamento entre vendedores, admin vê tudo, senha provisória,
+desativação) → bloqueio por senha errada.
 
 ## Deploy na Vercel
 
@@ -161,10 +177,14 @@ Passos:
    da função. Se o projeto tiver `BLOB_READ_WRITE_TOKEN`, ele também funciona.
 4. Não defina `NODE_ENV=production` no painel (o `npm ci` do build pularia as devDependencies);
    na Vercel (`VERCEL=1`) a API já se comporta como produção (cookie `Secure`, Swagger desligado,
-   Blob obrigatório). Para criar o usuário, rode o seed
+   Blob obrigatório). Para criar o primeiro administrador, rode o seed
    uma vez a partir da sua máquina apontando para o banco de produção:
    `DATABASE_URL=... DATABASE_URL_UNPOOLED=... SENHA_INICIAL=... npm run seed` (depois apague `SENHA_INICIAL`).
 5. Faça o deploy. O front usa a API em `/api` (mesmo domínio, cookie sem CORS).
+
+**Migração para vários usuários** (`20261027120000_usuarios`): o usuário que já existia vira
+`ADMIN` com o login **`admin`** (a senha não muda) e fica dono de todos os produtos e vendas
+cadastrados até então.
 
 > As migrations rodam no build. Se usar Preview Deployments, dê a eles um branch próprio do Neon
 > (a integração da Vercel faz isso), para não migrar o banco de produção a partir de um preview.

@@ -1,12 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
-import { PeriodoDto } from '../../../common/dto/periodo.dto';
+import { FiltroResumoDto } from '../../../common/dto/filtro-dono.dto';
 import { TextoOpcional } from '../../../common/validacao/decoradores';
 import { STATUS_COMISSAO, type StatusComissao } from '../../comissoes/domain/status-comissao';
 
-/** GET /vendas?de&ate&produto&fornecedor&status */
-export class FiltroVendasDto extends PeriodoDto {
+/** GET /vendas?de&ate&usuario&produto&fornecedor&status */
+export class FiltroVendasDto extends FiltroResumoDto {
   @ApiPropertyOptional({ description: 'Id do produto' })
   @IsOptional()
   @Type(() => Number)

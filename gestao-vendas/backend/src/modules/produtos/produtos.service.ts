@@ -1,6 +1,8 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma, Produto } from '@prisma/client';
+import type { SessaoAtual } from '../../common/decorators/usuario-atual.decorator';
 import { ErroValidacao } from '../../common/erros/erro-validacao';
+import { filtroDoDono, garantirDono } from '../../common/escopo/escopo-dados';
 import type { FotoEnviada } from '../../common/upload/multipart';
 import { contemTexto, mesmoTexto } from '../../common/util/texto';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -8,9 +10,15 @@ import { ARMAZENAMENTO_FOTOS, type ArmazenamentoFotos } from '../armazenamento/a
 import type { AtualizarProdutoDto } from './dto/atualizar-produto.dto';
 import type { CriarProdutoDto } from './dto/criar-produto.dto';
 import type { FiltroProdutosDto } from './dto/filtro-produtos.dto';
-import { paraProdutoResposta, type ProdutoRespostaDto } from './dto/produto-resposta.dto';
+import {
+  INCLUIR_DONO,
+  paraProdutoResposta,
+  type ProdutoComDono,
+  type ProdutoRespostaDto,
+} from './dto/produto-resposta.dto';
 
 export const MENSAGEM_NOME_REPETIDO = 'Já existe um produto com esse nome';
+export const MENSAGEM_PRODUTO_NAO_ENCONTRADO = 'Produto não encontrado.';
 
 @Injectable()
 export class ProdutosService {
@@ -20,12 +28,17 @@ export class ProdutosService {
   ) {}
 
   /**
-   * Lista em ordem de cadastro. Busca e filtros sem diferenciar maiúsculas nem acentos,
-   * como no front (o catálogo é pequeno, então o filtro de texto roda na aplicação).
+   * Lista em ordem de cadastro, só os produtos visíveis para a sessão (vendedor: os
+   * próprios; admin: todos ou os do `usuario` filtrado). Busca e filtros sem diferenciar
+   * maiúsculas nem acentos, como no front (o filtro de texto roda na aplicação).
    */
-  async listar(filtro: FiltroProdutosDto = {}): Promise<ProdutoRespostaDto[]> {
+  async listar(sessao: SessaoAtual, filtro: FiltroProdutosDto = {}): Promise<ProdutoRespostaDto[]> {
     const produtos = await this.prisma.produto.findMany({
-      where: filtro.ativo === undefined ? {} : { ativo: filtro.ativo },
+      where: {
+        ...filtroDoDono(sessao, filtro.usuario),
+        ...(filtro.ativo === undefined ? {} : { ativo: filtro.ativo }),
+      },
+      include: INCLUIR_DONO,
       orderBy: { id: 'asc' },
     });
     const { busca, categoria, fornecedor } = filtro;
@@ -39,26 +52,36 @@ export class ProdutosService {
       .map(paraProdutoResposta);
   }
 
-  /** Usado pelo módulo de vendas. */
+  /** Usado pelo módulo de vendas (que confere o dono). */
   async buscarPorId(id: number): Promise<Produto | null> {
     return this.prisma.produto.findUnique({ where: { id } });
   }
 
-  /** Fornecedores cadastrados iguais ao texto (sem diferenciar maiúsculas nem acentos). */
-  async fornecedoresIguaisA(fornecedor: string): Promise<string[]> {
+  /**
+   * Fornecedores cadastrados iguais ao texto (sem diferenciar maiúsculas nem acentos),
+   * entre os produtos do escopo `dono` (o mesmo filtro de dono da consulta de vendas).
+   */
+  async fornecedoresIguaisA(fornecedor: string, dono: { usuarioId?: number }): Promise<string[]> {
     const linhas = await this.prisma.produto.findMany({
+      where: dono,
       distinct: ['fornecedor'],
       select: { fornecedor: true },
     });
     return linhas.map((l) => l.fornecedor).filter((f) => mesmoTexto(f, fornecedor));
   }
 
-  async criar(dados: CriarProdutoDto, foto: FotoEnviada): Promise<ProdutoRespostaDto> {
-    await this.validarNomeUnico(dados.nome);
+  /** O dono é sempre quem está logado (inclusive o admin). */
+  async criar(
+    sessao: SessaoAtual,
+    dados: CriarProdutoDto,
+    foto: FotoEnviada,
+  ): Promise<ProdutoRespostaDto> {
+    await this.validarNomeUnico(sessao.usuarioId, dados.nome);
     const fotoUrl = await this.fotos.salvar(foto, 'produtos');
     try {
       const produto = await this.prisma.produto.create({
-        data: { ...this.paraDados(dados), fotoUrl, ativo: true },
+        data: { ...this.paraDados(dados), fotoUrl, ativo: true, usuarioId: sessao.usuarioId },
+        include: INCLUIR_DONO,
       });
       return paraProdutoResposta(produto);
     } catch (erro) {
@@ -68,15 +91,16 @@ export class ProdutosService {
   }
 
   async atualizar(
+    sessao: SessaoAtual,
     id: number,
     dados: AtualizarProdutoDto,
     foto?: FotoEnviada,
   ): Promise<ProdutoRespostaDto> {
-    const atual = await this.obterOuFalhar(id);
-    await this.validarNomeUnico(dados.nome, id);
+    const atual = await this.obterDoDono(sessao, id);
+    await this.validarNomeUnico(atual.usuarioId, dados.nome, id);
 
     const novaFotoUrl = foto ? await this.fotos.salvar(foto, 'produtos') : undefined;
-    let produto: Produto;
+    let produto: ProdutoComDono;
     try {
       produto = await this.prisma.produto.update({
         where: { id },
@@ -85,6 +109,7 @@ export class ProdutosService {
           ...(dados.ativo === undefined ? {} : { ativo: dados.ativo }),
           ...(novaFotoUrl ? { fotoUrl: novaFotoUrl } : {}),
         },
+        include: INCLUIR_DONO,
       });
     } catch (erro) {
       if (novaFotoUrl) await this.fotos.remover(novaFotoUrl);
@@ -96,21 +121,30 @@ export class ProdutosService {
   }
 
   /** DELETE desativa: o produto pode ter vendas, então não é apagado. */
-  async desativar(id: number): Promise<void> {
-    await this.obterOuFalhar(id);
+  async desativar(sessao: SessaoAtual, id: number): Promise<void> {
+    await this.obterDoDono(sessao, id);
     await this.prisma.produto.update({ where: { id }, data: { ativo: false } });
   }
 
-  private async obterOuFalhar(id: number): Promise<Produto> {
+  /** 404 se não existir (ou, para o vendedor, se for de outro); 403 para o admin de fora. */
+  private async obterDoDono(sessao: SessaoAtual, id: number): Promise<Produto> {
     const produto = await this.buscarPorId(id);
-    if (!produto) throw new NotFoundException({ mensagem: 'Produto não encontrado.' });
+    if (!produto) throw new NotFoundException({ mensagem: MENSAGEM_PRODUTO_NAO_ENCONTRADO });
+    garantirDono(sessao, produto.usuarioId, MENSAGEM_PRODUTO_NAO_ENCONTRADO);
     return produto;
   }
 
-  /** Nome único entre os produtos ativos, sem diferenciar maiúsculas nem acentos (como o front). */
-  private async validarNomeUnico(nome: string, ignorarId?: number): Promise<void> {
+  /**
+   * Nome único entre os produtos ativos do mesmo dono, sem diferenciar maiúsculas nem
+   * acentos (como o front). Vendedores diferentes podem ter produtos de mesmo nome.
+   */
+  private async validarNomeUnico(
+    usuarioId: number,
+    nome: string,
+    ignorarId?: number,
+  ): Promise<void> {
     const ativos = await this.prisma.produto.findMany({
-      where: { ativo: true, ...(ignorarId ? { id: { not: ignorarId } } : {}) },
+      where: { usuarioId, ativo: true, ...(ignorarId ? { id: { not: ignorarId } } : {}) },
       select: { nome: true },
     });
     if (ativos.some((p) => mesmoTexto(p.nome, nome))) {

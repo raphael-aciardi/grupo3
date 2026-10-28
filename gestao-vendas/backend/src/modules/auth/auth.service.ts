@@ -15,39 +15,50 @@ import {
   minutosRestantes,
   DURACAO_BLOQUEIO_MS,
 } from './domain/bloqueio-login';
+import { normalizarLogin } from '../usuarios/domain/regras-usuarios';
+import { paraUsuarioResposta, type UsuarioRespostaDto } from '../usuarios/dto/usuario-resposta.dto';
 import { conferirSenha, gerarHashSenha } from './domain/senha';
 import type { AlterarSenhaDto } from './dto/alterar-senha.dto';
-import { paraUsuarioResposta, type UsuarioRespostaDto } from './dto/usuario-resposta.dto';
 import { SessoesService } from './sessoes.service';
 
-export const MENSAGEM_SENHA_INCORRETA = 'Senha incorreta.';
+export const MENSAGEM_LOGIN_INCORRETO = 'Login ou senha incorretos.';
 
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
+  /** Hash de uma senha qualquer, para login inexistente gastar o mesmo tempo do bcrypt. */
+  private hashFicticio?: Promise<string>;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly sessoes: SessoesService,
   ) {}
 
-  /** Usuário único: a primeira (e única) linha da tabela usuario. */
-  private buscarUsuarioUnico() {
-    return this.prisma.usuario.findFirst({ orderBy: { id: 'asc' } });
+  /** Compara contra um hash fixo e descarta o resultado: o tempo não denuncia o login. */
+  private async gastarTempoDoBcrypt(senha: string): Promise<void> {
+    this.hashFicticio ??= gerarHashSenha('senha-ficticia-para-equalizar-o-tempo');
+    await conferirSenha(senha, await this.hashFicticio);
   }
 
   /**
-   * Login só com senha. 401 = senha incorreta; 429 = bloqueado por 5 minutos
-   * depois de 5 senhas erradas seguidas (contagem guardada no banco).
+   * Login com login e senha. 401 = login inexistente, usuário inativo ou senha errada
+   * (mesma mensagem nos três casos); 429 = bloqueado por 5 minutos depois de 5 senhas
+   * erradas seguidas daquele usuário (contagem guardada no banco).
    */
   async login(
+    login: string,
     senha: string,
     agora = new Date(),
   ): Promise<{ usuario: UsuarioRespostaDto; token: string }> {
-    const usuario = await this.buscarUsuarioUnico();
-    if (!usuario) {
-      this.logger.warn('Nenhum usuário cadastrado: rode "npm run seed" no back-end.');
-      throw new UnauthorizedException({ mensagem: MENSAGEM_SENHA_INCORRETA });
+    const usuario = await this.prisma.usuario.findUnique({
+      where: { login: normalizarLogin(login) },
+    });
+    if (!usuario || !usuario.ativo) {
+      if ((await this.prisma.usuario.count()) === 0) {
+        this.logger.warn('Nenhum usuário cadastrado: rode "npm run seed" no back-end.');
+      }
+      await this.gastarTempoDoBcrypt(senha);
+      throw new UnauthorizedException({ mensagem: MENSAGEM_LOGIN_INCORRETO });
     }
 
     if (usuario.bloqueadoAte && estaBloqueado(usuario.bloqueadoAte, agora)) {
@@ -74,7 +85,7 @@ export class AuthService {
           HttpStatus.TOO_MANY_REQUESTS,
         );
       }
-      throw new UnauthorizedException({ mensagem: MENSAGEM_SENHA_INCORRETA });
+      throw new UnauthorizedException({ mensagem: MENSAGEM_LOGIN_INCORRETO });
     }
 
     if (usuario.tentativasFalhas !== 0 || usuario.bloqueadoAte !== null) {
@@ -89,6 +100,13 @@ export class AuthService {
 
   async logout(token: string | undefined): Promise<void> {
     if (token) await this.sessoes.encerrar(token);
+  }
+
+  async perfil(usuarioId: number): Promise<UsuarioRespostaDto> {
+    const usuario = await this.prisma.usuario.findUnique({ where: { id: usuarioId } });
+    if (!usuario)
+      throw new UnauthorizedException({ mensagem: 'Sua sessão expirou. Entre novamente.' });
+    return paraUsuarioResposta(usuario);
   }
 
   async atualizarPerfil(usuarioId: number, nome: string): Promise<UsuarioRespostaDto> {
@@ -108,7 +126,8 @@ export class AuthService {
     }
     await this.prisma.usuario.update({
       where: { id: usuarioId },
-      data: { senhaHash: await gerarHashSenha(dados.novaSenha) },
+      // Trocar a senha provisória libera o resto do sistema.
+      data: { senhaHash: await gerarHashSenha(dados.novaSenha), deveTrocarSenha: false },
     });
     await this.sessoes.encerrarOutras(usuarioId, sessaoId);
   }

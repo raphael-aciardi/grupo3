@@ -20,6 +20,8 @@ export interface ErroDeCampo {
 /** Corpo padrão das respostas de erro da API. */
 export interface CorpoErro {
   mensagem: string;
+  /** Situações que o front trata de forma especial (ex.: TROCA_DE_SENHA_OBRIGATORIA). */
+  codigo?: string;
   erros?: ErroDeCampo[];
 }
 

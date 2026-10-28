@@ -1,10 +1,14 @@
 /**
  * Seed OPCIONAL de demonstração (npm run seed:demo): os 5 produtos do protótipo e
- * algumas vendas dos últimos meses. Só roda com o catálogo vazio.
+ * algumas vendas dos últimos meses. Só roda com o catálogo vazio e depois do seed obrigatório.
+ * Os 3 primeiros produtos ficam com o primeiro administrador; os 2 últimos, com um vendedor
+ * de demonstração (login "vendedor.demo", senha de SENHA_INICIAL), para mostrar que cada
+ * vendedor vê só os próprios dados.
  * As fotos são ilustrações SVG em data URL (não usam o Vercel Blob).
  */
 import { Prisma, PrismaClient, type StatusComissao } from '@prisma/client';
 import { paraDataBanco, paraISO } from '../src/common/util/datas';
+import { gerarHashSenha } from '../src/modules/auth/domain/senha';
 import {
   calcularComissao,
   calcularValorTotal,
@@ -19,7 +23,11 @@ interface ProdutoDemo {
   percentual: number;
   descricao?: string;
   cor: [string, string];
+  /** true: produto do vendedor de demonstração. */
+  doVendedor?: boolean;
 }
+
+const LOGIN_VENDEDOR_DEMO = 'vendedor.demo';
 
 const PRODUTOS: ProdutoDemo[] = [
   {
@@ -55,6 +63,7 @@ const PRODUTOS: ProdutoDemo[] = [
     preco: 1200,
     percentual: 5,
     cor: ['#ede9fe', '#4c1d95'],
+    doVendedor: true,
   },
   {
     nome: 'Cadeira Gamer',
@@ -63,6 +72,7 @@ const PRODUTOS: ProdutoDemo[] = [
     preco: 800,
     percentual: 3,
     cor: ['#e2e8f0', '#1e293b'],
+    doVendedor: true,
   },
 ];
 
@@ -101,11 +111,34 @@ async function main(): Promise<void> {
       console.log('Já existem produtos cadastrados: o seed de demonstração não foi aplicado.');
       return;
     }
+    const admin = await prisma.usuario.findFirst({
+      where: { papel: 'ADMIN', ativo: true },
+      orderBy: { id: 'asc' },
+    });
+    if (!admin) throw new Error('Nenhum administrador cadastrado: rode "npm run seed" antes.');
+    const senha = process.env.SENHA_INICIAL ?? '';
+    if (senha.length < 6) {
+      throw new Error(
+        'Defina SENHA_INICIAL (mínimo de 6 caracteres) para o vendedor de demonstração.',
+      );
+    }
+    const vendedor = await prisma.usuario.upsert({
+      where: { login: LOGIN_VENDEDOR_DEMO },
+      update: {},
+      create: {
+        nome: 'Vendedor de Demonstração',
+        login: LOGIN_VENDEDOR_DEMO,
+        papel: 'VENDEDOR',
+        senhaHash: await gerarHashSenha(senha),
+      },
+    });
+
     const criados = [];
     for (const p of PRODUTOS) {
       criados.push(
         await prisma.produto.create({
           data: {
+            usuarioId: p.doVendedor ? vendedor.id : admin.id,
             nome: p.nome,
             categoria: p.categoria,
             fornecedor: p.fornecedor,
@@ -141,6 +174,7 @@ async function main(): Promise<void> {
       await prisma.$transaction(async (tx) => {
         const venda = await tx.venda.create({
           data: {
+            usuarioId: produto.usuarioId,
             produtoId: produto.id,
             dataVenda: paraDataBanco(dataVenda),
             quantidade: 1,
@@ -159,7 +193,10 @@ async function main(): Promise<void> {
         });
       });
     }
-    console.log(`Demonstração criada: ${criados.length} produtos e ${vendas.length} vendas.`);
+    console.log(
+      `Demonstração criada: ${criados.length} produtos e ${vendas.length} vendas ` +
+        `(vendedor "${LOGIN_VENDEDOR_DEMO}" com a senha de SENHA_INICIAL).`,
+    );
   } finally {
     await prisma.$disconnect();
   }

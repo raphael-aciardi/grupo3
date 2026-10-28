@@ -1,7 +1,9 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import type { SessaoAtual } from '../../common/decorators/usuario-atual.decorator';
 import { conferirPeriodo } from '../../common/dto/periodo.dto';
 import { ErroValidacao } from '../../common/erros/erro-validacao';
+import { filtroDoDono, garantirDono } from '../../common/escopo/escopo-dados';
 import type { FotoEnviada } from '../../common/upload/multipart';
 import { paraDataBanco } from '../../common/util/datas';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -19,7 +21,14 @@ import type { AtualizarVendaDto, CriarVendaDto } from './dto/criar-venda.dto';
 import type { FiltroVendasDto } from './dto/filtro-vendas.dto';
 import { paraVendaResposta, type VendaRespostaDto } from './dto/venda-resposta.dto';
 
-const INCLUIR_DETALHES = { produto: true, comissao: true } satisfies Prisma.VendaInclude;
+const INCLUIR_DETALHES = {
+  produto: true,
+  comissao: true,
+  usuario: { select: { id: true, nome: true } },
+} satisfies Prisma.VendaInclude;
+
+export const MENSAGEM_VENDA_NAO_ENCONTRADA = 'Venda não encontrada.';
+const MENSAGEM_PRODUTO_ATIVO = 'Escolha um produto ativo';
 
 @Injectable()
 export class VendasService {
@@ -29,10 +38,14 @@ export class VendasService {
     @Inject(ARMAZENAMENTO_FOTOS) private readonly fotos: ArmazenamentoFotos,
   ) {}
 
-  /** Vendas com produto e comissão, mais recentes primeiro (data da venda, depois id). */
-  async listar(filtro: FiltroVendasDto = {}): Promise<VendaRespostaDto[]> {
+  /**
+   * Vendas com produto e comissão, mais recentes primeiro (data da venda, depois id),
+   * só as visíveis para a sessão (vendedor: as próprias; admin: todas ou as do `usuario`).
+   */
+  async listar(sessao: SessaoAtual, filtro: FiltroVendasDto = {}): Promise<VendaRespostaDto[]> {
     conferirPeriodo(filtro);
-    const where: Prisma.VendaWhereInput = {};
+    const dono = filtroDoDono(sessao, filtro.usuario);
+    const where: Prisma.VendaWhereInput = { ...dono };
     if (filtro.de || filtro.ate) {
       where.dataVenda = {
         ...(filtro.de ? { gte: paraDataBanco(filtro.de) } : {}),
@@ -43,7 +56,7 @@ export class VendasService {
     if (filtro.status) where.comissao = { is: { status: filtro.status } };
     if (filtro.fornecedor) {
       // Igual ao front: sem diferenciar maiúsculas nem acentos.
-      const fornecedores = await this.produtos.fornecedoresIguaisA(filtro.fornecedor);
+      const fornecedores = await this.produtos.fornecedoresIguaisA(filtro.fornecedor, dono);
       if (fornecedores.length === 0) return [];
       where.produto = { is: { fornecedor: { in: fornecedores } } };
     }
@@ -59,11 +72,16 @@ export class VendasService {
   /**
    * RF06/RF07: registra a venda e cria a comissão na mesma transação.
    * O percentual é copiado do produto; o status inicial vem de `statusComissao`.
+   * O produto tem de ser do próprio usuário: o de outro responde como inexistente.
    */
-  async registrar(dados: CriarVendaDto, foto?: FotoEnviada): Promise<VendaRespostaDto> {
+  async registrar(
+    sessao: SessaoAtual,
+    dados: CriarVendaDto,
+    foto?: FotoEnviada,
+  ): Promise<VendaRespostaDto> {
     const produto = await this.produtos.buscarPorId(dados.produtoId);
-    if (!produto || !produto.ativo) {
-      throw new ErroValidacao({ produtoId: 'Escolha um produto ativo' });
+    if (!produto || !produto.ativo || produto.usuarioId !== sessao.usuarioId) {
+      throw new ErroValidacao({ produtoId: MENSAGEM_PRODUTO_ATIVO });
     }
     const valores = this.calcularValores(dados, produto.percentualComissao);
     const estado = estadoInicial(dados.statusComissao, dados.dataVenda);
@@ -73,6 +91,7 @@ export class VendasService {
       const venda = await this.prisma.$transaction(async (tx) => {
         const criada = await tx.venda.create({
           data: {
+            usuarioId: produto.usuarioId,
             produtoId: produto.id,
             dataVenda: paraDataBanco(dados.dataVenda),
             quantidade: dados.quantidade,
@@ -105,6 +124,7 @@ export class VendasService {
    * (não com o percentual atual do produto). O status não muda aqui.
    */
   async atualizar(
+    sessao: SessaoAtual,
     id: number,
     dados: AtualizarVendaDto,
     foto?: FotoEnviada,
@@ -113,12 +133,18 @@ export class VendasService {
       where: { id },
       include: { comissao: true },
     });
-    if (!atual) throw new NotFoundException({ mensagem: 'Venda não encontrada.' });
+    if (!atual) throw new NotFoundException({ mensagem: MENSAGEM_VENDA_NAO_ENCONTRADA });
+    garantirDono(sessao, atual.usuarioId, MENSAGEM_VENDA_NAO_ENCONTRADA);
 
     const produto = await this.produtos.buscarPorId(dados.produtoId);
     // Pode manter o produto atual mesmo se ele foi desativado; trocar, só por um ativo.
-    if (!produto || (!produto.ativo && produto.id !== atual.produtoId)) {
-      throw new ErroValidacao({ produtoId: 'Escolha um produto ativo' });
+    // E só por um produto do mesmo dono da venda.
+    if (
+      !produto ||
+      produto.usuarioId !== atual.usuarioId ||
+      (!produto.ativo && produto.id !== atual.produtoId)
+    ) {
+      throw new ErroValidacao({ produtoId: MENSAGEM_PRODUTO_ATIVO });
     }
     const percentual = percentualAplicavel({
       percentualProduto: produto.percentualComissao,
@@ -163,9 +189,13 @@ export class VendasService {
   }
 
   /** Exclui a venda; a comissão vai junto (ON DELETE CASCADE) e a foto é apagada. */
-  async excluir(id: number): Promise<void> {
-    const venda = await this.prisma.venda.findUnique({ where: { id }, select: { fotoUrl: true } });
-    if (!venda) throw new NotFoundException({ mensagem: 'Venda não encontrada.' });
+  async excluir(sessao: SessaoAtual, id: number): Promise<void> {
+    const venda = await this.prisma.venda.findUnique({
+      where: { id },
+      select: { fotoUrl: true, usuarioId: true },
+    });
+    if (!venda) throw new NotFoundException({ mensagem: MENSAGEM_VENDA_NAO_ENCONTRADA });
+    garantirDono(sessao, venda.usuarioId, MENSAGEM_VENDA_NAO_ENCONTRADA);
     await this.prisma.venda.delete({ where: { id } });
     if (venda.fotoUrl) await this.fotos.remover(venda.fotoUrl);
   }

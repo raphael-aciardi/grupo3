@@ -16,6 +16,7 @@ import { GIF_1X1, PNG_1X1 } from './fixtures';
 
 const URL_TESTE = process.env.DATABASE_URL_TESTE;
 const SENHA = 'senha-de-teste';
+const LOGIN = 'admin';
 
 if (!URL_TESTE) {
   console.warn(
@@ -58,7 +59,7 @@ descrever('API com banco real (e2e)', () => {
     http = app.getHttpServer();
 
     await app.get(PrismaService).usuario.create({
-      data: { nome: 'Bruno', senhaHash: await gerarHashSenha(SENHA) },
+      data: { nome: 'Bruno', login: LOGIN, papel: 'ADMIN', senhaHash: await gerarHashSenha(SENHA) },
     });
   });
 
@@ -72,13 +73,32 @@ descrever('API com banco real (e2e)', () => {
     await request(http).get('/api/resumo').expect(401);
   });
 
-  it('login com senha errada: 401', async () => {
-    await request(http).post('/api/login').send({ senha: 'errada' }).expect(401);
+  it('login ou senha errados: 401 com a mesma mensagem', async () => {
+    const senhaErrada = await request(http)
+      .post('/api/login')
+      .send({ login: LOGIN, senha: 'errada' })
+      .expect(401);
+    const loginErrado = await request(http)
+      .post('/api/login')
+      .send({ login: 'ninguem', senha: SENHA })
+      .expect(401);
+    expect(loginErrado.body).toEqual(senhaErrada.body);
+    expect(senhaErrada.body).toEqual({ mensagem: 'Login ou senha incorretos.' });
   });
 
   it('login com a senha certa abre a sessão', async () => {
-    const res = await request(http).post('/api/login').send({ senha: SENHA }).expect(200);
-    expect(res.body).toEqual({ id: expect.any(Number), nome: 'Bruno' });
+    const res = await request(http)
+      .post('/api/login')
+      .send({ login: 'ADMIN', senha: SENHA })
+      .expect(200);
+    expect(res.body).toMatchObject({
+      id: expect.any(Number),
+      nome: 'Bruno',
+      login: LOGIN,
+      papel: 'ADMIN',
+      deveTrocarSenha: false,
+    });
+    expect(res.body).not.toHaveProperty('senhaHash');
     cookie = String(res.headers['set-cookie']).split(';')[0];
     expect(cookie).toMatch(/^sessao=/);
   });
@@ -114,6 +134,7 @@ descrever('API com banco real (e2e)', () => {
       percentualComissao: 5,
       fotoUrl: expect.stringMatching(/^\/api\/fotos-locais\/produtos-.+\.png$/),
       ativo: true,
+      dono: { id: expect.any(Number), nome: 'Bruno' },
     });
     produtoId = res.body.id;
     fotoProduto = res.body.fotoUrl;
@@ -164,6 +185,7 @@ descrever('API com banco real (e2e)', () => {
 
   let vendaId: number;
   let comissaoId: number;
+  let vendaRecebidaId: number;
 
   it('registra venda e calcula a comissão (2.500,00 x 5% = 125,00)', async () => {
     const res = await request(http)
@@ -214,6 +236,7 @@ descrever('API com banco real (e2e)', () => {
     });
     expect(res.body.observacao).toBe('Pago na hora');
     expect(res.body.fotoUrl).toMatch(/^\/api\/fotos-locais\/vendas-/);
+    vendaRecebidaId = res.body.id;
   });
 
   it('lista vendas com filtros', async () => {
@@ -326,12 +349,165 @@ descrever('API com banco real (e2e)', () => {
     expect(res.body.erros).toEqual([{ campo: 'produtoId', mensagem: 'Escolha um produto ativo' }]);
   });
 
+  describe('vários usuários: cada vendedor vê só os seus dados; o admin vê tudo', () => {
+    let anaId: number;
+    let cookieAna: string;
+    let vendaAnaId: number;
+
+    async function entrar(login: string, senha: string): Promise<string> {
+      const res = await request(http).post('/api/login').send({ login, senha }).expect(200);
+      return String(res.headers['set-cookie']).split(';')[0];
+    }
+
+    it('o admin cria um vendedor com senha provisória; login repetido é 400', async () => {
+      const res = await request(http)
+        .post('/api/usuarios')
+        .set('Cookie', cookie)
+        .send({ nome: 'Ana Souza', login: 'Ana', papel: 'VENDEDOR', senha: 'provisoria' })
+        .expect(201);
+      expect(res.body).toMatchObject({
+        login: 'ana',
+        papel: 'VENDEDOR',
+        ativo: true,
+        deveTrocarSenha: true,
+      });
+      anaId = res.body.id;
+
+      const repetido = await request(http)
+        .post('/api/usuarios')
+        .set('Cookie', cookie)
+        .send({ nome: 'Outra Ana', login: 'ana', papel: 'VENDEDOR', senha: 'provisoria' })
+        .expect(400);
+      expect(repetido.body.erros).toEqual([
+        { campo: 'login', mensagem: 'Este login já está em uso' },
+      ]);
+    });
+
+    it('o vendedor precisa trocar a senha provisória antes de usar o sistema', async () => {
+      cookieAna = await entrar('ana', 'provisoria');
+      const bloqueado = await request(http)
+        .get('/api/produtos')
+        .set('Cookie', cookieAna)
+        .expect(403);
+      expect(bloqueado.body.codigo).toBe('TROCA_DE_SENHA_OBRIGATORIA');
+      await request(http)
+        .put('/api/usuario/senha')
+        .set('Cookie', cookieAna)
+        .send({ senhaAtual: 'provisoria', novaSenha: 'senha-da-ana' })
+        .expect(204);
+      const perfil = await request(http).get('/api/usuario').set('Cookie', cookieAna).expect(200);
+      expect(perfil.body).toMatchObject({ id: anaId, deveTrocarSenha: false });
+    });
+
+    it('o vendedor não vê nem altera os dados do admin', async () => {
+      await request(http).get('/api/produtos').set('Cookie', cookieAna).expect(200, []);
+      await request(http).get('/api/vendas').set('Cookie', cookieAna).expect(200, []);
+      const resumo = await request(http).get('/api/resumo').set('Cookie', cookieAna).expect(200);
+      expect(resumo.body).toMatchObject({ quantidadeVendas: 0, totalVendido: 0 });
+
+      // Ids de outro usuário respondem como inexistentes.
+      await request(http).delete(`/api/produtos/${produtoId}`).set('Cookie', cookieAna).expect(404);
+      await request(http)
+        .delete(`/api/vendas/${vendaRecebidaId}`)
+        .set('Cookie', cookieAna)
+        .expect(404);
+      await request(http).get('/api/usuarios').set('Cookie', cookieAna).expect(403);
+    });
+
+    it('o vendedor cadastra e vende os próprios produtos, nunca os de outro', async () => {
+      const produto = await request(http)
+        .post('/api/produtos')
+        .set('Cookie', cookieAna)
+        .field(
+          'produto',
+          JSON.stringify({
+            nome: 'Mouse Sem Fio',
+            categoria: 'Informática',
+            fornecedor: 'Logitech',
+            preco: 250,
+            percentualComissao: 4,
+          }),
+        )
+        .attach('foto', PNG_1X1, { filename: 'foto.png', contentType: 'image/png' })
+        .expect(201);
+      expect(produto.body.dono).toEqual({ id: anaId, nome: 'Ana Souza' });
+
+      const venda = await request(http)
+        .post('/api/vendas')
+        .set('Cookie', cookieAna)
+        .send({
+          produtoId: produto.body.id,
+          dataVenda: '2026-10-22',
+          quantidade: 1,
+          valorUnitario: 250,
+        })
+        .expect(201);
+      expect(venda.body.comissao).toMatchObject({ valor: 10 });
+      vendaAnaId = venda.body.id;
+
+      const comProdutoAlheio = await request(http)
+        .post('/api/vendas')
+        .set('Cookie', cookieAna)
+        .send({ produtoId, dataVenda: '2026-10-22', quantidade: 1, valorUnitario: 1 })
+        .expect(400);
+      expect(comProdutoAlheio.body.erros).toEqual([
+        { campo: 'produtoId', mensagem: 'Escolha um produto ativo' },
+      ]);
+    });
+
+    it('o admin vê as vendas de todos e filtra por usuário, mas não altera as dos outros', async () => {
+      const todas = await request(http).get('/api/vendas').set('Cookie', cookie).expect(200);
+      expect(todas.body.map((v: { id: number }) => v.id)).toEqual(
+        expect.arrayContaining([vendaAnaId, vendaRecebidaId]),
+      );
+      const daAna = await request(http)
+        .get(`/api/vendas?usuario=${anaId}`)
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(daAna.body).toHaveLength(1);
+      expect(daAna.body[0]).toMatchObject({
+        id: vendaAnaId,
+        dono: { id: anaId, nome: 'Ana Souza' },
+      });
+
+      const resumoAna = await request(http)
+        .get(`/api/resumo?usuario=${anaId}`)
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(resumoAna.body).toMatchObject({ quantidadeVendas: 1, totalVendido: 250 });
+
+      const alterar = await request(http)
+        .delete(`/api/vendas/${vendaAnaId}`)
+        .set('Cookie', cookie)
+        .expect(403);
+      expect(alterar.body).toEqual({ mensagem: 'Somente o dono pode alterar este registro.' });
+    });
+
+    it('o admin não se desativa; desativar o vendedor derruba a sessão dele na hora', async () => {
+      const usuarios = await request(http).get('/api/usuarios').set('Cookie', cookie).expect(200);
+      const admin = usuarios.body.find((u: { login: string }) => u.login === LOGIN);
+      const proprio = await request(http)
+        .delete(`/api/usuarios/${admin.id}`)
+        .set('Cookie', cookie)
+        .expect(400);
+      expect(proprio.body.erros[0].campo).toBe('ativo');
+
+      await request(http).delete(`/api/usuarios/${anaId}`).set('Cookie', cookie).expect(204);
+      await request(http).get('/api/vendas').set('Cookie', cookieAna).expect(401);
+      await request(http)
+        .post('/api/login')
+        .send({ login: 'ana', senha: 'senha-da-ana' })
+        .expect(401);
+    });
+  });
+
   it('perfil, troca de senha e logout', async () => {
     await request(http)
       .put('/api/usuario')
       .set('Cookie', cookie)
       .send({ nome: 'Bruno Moreira' })
-      .expect(200, { id: 1, nome: 'Bruno Moreira' });
+      .expect(200)
+      .expect((res) => expect(res.body).toMatchObject({ id: 1, nome: 'Bruno Moreira' }));
     const errada = await request(http)
       .put('/api/usuario/senha')
       .set('Cookie', cookie)
@@ -345,16 +521,19 @@ descrever('API com banco real (e2e)', () => {
       .expect(204);
     await request(http).post('/api/logout').set('Cookie', cookie).expect(204);
     await request(http).get('/api/produtos').set('Cookie', cookie).expect(401);
-    await request(http).post('/api/login').send({ senha: 'outra-senha' }).expect(200);
+    await request(http).post('/api/login').send({ login: LOGIN, senha: 'outra-senha' }).expect(200);
   });
 
   it('bloqueia por 5 minutos após 5 senhas erradas (contagem no banco)', async () => {
     for (let i = 0; i < 4; i++) {
-      await request(http).post('/api/login').send({ senha: 'errada' }).expect(401);
+      await request(http).post('/api/login').send({ login: LOGIN, senha: 'errada' }).expect(401);
     }
-    const quinta = await request(http).post('/api/login').send({ senha: 'errada' }).expect(429);
+    const quinta = await request(http)
+      .post('/api/login')
+      .send({ login: LOGIN, senha: 'errada' })
+      .expect(429);
     expect(quinta.body.mensagem).toContain('5 minutos');
     // Nem a senha certa entra durante o bloqueio.
-    await request(http).post('/api/login').send({ senha: 'outra-senha' }).expect(429);
+    await request(http).post('/api/login').send({ login: LOGIN, senha: 'outra-senha' }).expect(429);
   });
 });

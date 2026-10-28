@@ -1,8 +1,9 @@
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import { ErroValidacao } from '../../common/erros/erro-validacao';
 import { PrismaService } from '../../prisma/prisma.service';
+import { SESSAO_ADMIN, SESSAO_OUTRO_VENDEDOR, SESSAO_VENDEDOR } from '../../../test/fixtures';
 import { ComissoesService } from './comissoes.service';
 
 describe('ComissoesService', () => {
@@ -21,7 +22,7 @@ describe('ComissoesService', () => {
       providers: [ComissoesService, { provide: PrismaService, useValue: prisma }],
     }).compile();
     service = modulo.get(ComissoesService);
-    prisma.comissao.findUnique.mockResolvedValue({ id: 3 });
+    prisma.comissao.findUnique.mockResolvedValue({ id: 3, venda: { usuarioId: 1 } });
   });
 
   it('marca como RECEBIDA com a data', async () => {
@@ -30,7 +31,7 @@ describe('ComissoesService', () => {
       status: 'RECEBIDA',
       dataRecebimento: new Date('2026-10-25T00:00:00Z'),
     });
-    const resposta = await service.alterarStatus(3, {
+    const resposta = await service.alterarStatus(SESSAO_VENDEDOR, 3, {
       status: 'RECEBIDA',
       dataRecebimento: '2026-10-25',
     });
@@ -49,7 +50,7 @@ describe('ComissoesService', () => {
   });
 
   it('RECEBIDA sem data é 400 no campo dataRecebimento', async () => {
-    await expect(service.alterarStatus(3, { status: 'RECEBIDA' })).rejects.toEqual(
+    await expect(service.alterarStatus(SESSAO_VENDEDOR, 3, { status: 'RECEBIDA' })).rejects.toEqual(
       new ErroValidacao({ dataRecebimento: 'Informe a data de recebimento' }),
     );
     expect(prisma.comissao.update).not.toHaveBeenCalled();
@@ -61,7 +62,7 @@ describe('ComissoesService', () => {
       status: 'PENDENTE',
       dataRecebimento: null,
     });
-    const resposta = await service.alterarStatus(3, { status: 'PENDENTE' });
+    const resposta = await service.alterarStatus(SESSAO_VENDEDOR, 3, { status: 'PENDENTE' });
     expect(prisma.comissao.update).toHaveBeenCalledWith({
       where: { id: 3 },
       data: { status: 'PENDENTE', dataRecebimento: null },
@@ -71,8 +72,18 @@ describe('ComissoesService', () => {
 
   it('404 para comissão inexistente', async () => {
     prisma.comissao.findUnique.mockResolvedValue(null);
-    await expect(service.alterarStatus(9, { status: 'PENDENTE' })).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(
+      service.alterarStatus(SESSAO_VENDEDOR, 9, { status: 'PENDENTE' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('comissão de outro usuário: 404 para o vendedor, 403 para o admin', async () => {
+    await expect(
+      service.alterarStatus(SESSAO_OUTRO_VENDEDOR, 3, { status: 'PENDENTE' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.alterarStatus(SESSAO_ADMIN, 3, { status: 'PENDENTE' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.comissao.update).not.toHaveBeenCalled();
   });
 });
