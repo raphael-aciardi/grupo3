@@ -1,0 +1,42 @@
+import { Logger } from '@nestjs/common';
+import { del, put } from '@vercel/blob';
+import { randomUUID } from 'node:crypto';
+import { EXTENSAO_POR_TIPO } from '../../common/upload/foto';
+import type { FotoEnviada } from '../../common/upload/multipart';
+import type { ArmazenamentoFotos, PastaFotos } from './armazenamento-fotos';
+
+/** Fotos no Vercel Blob (produção). */
+export class VercelBlobArmazenamento implements ArmazenamentoFotos {
+  private readonly logger = new Logger(VercelBlobArmazenamento.name);
+
+  constructor(private readonly token: string) {}
+
+  async salvar(foto: FotoEnviada, pasta: PastaFotos): Promise<string> {
+    const nome = `${pasta}/${randomUUID()}.${EXTENSAO_POR_TIPO[foto.tipo]}`;
+    const blob = await put(nome, foto.conteudo, {
+      access: 'public',
+      contentType: foto.tipo,
+      addRandomSuffix: false,
+      token: this.token,
+    });
+    return blob.url;
+  }
+
+  async remover(url: string): Promise<void> {
+    if (!ehUrlDoBlob(url)) return;
+    try {
+      await del(url, { token: this.token });
+    } catch (erro) {
+      // A troca de foto não deve falhar por causa da limpeza da antiga.
+      this.logger.warn(`Não foi possível apagar a foto ${url}: ${String(erro)}`);
+    }
+  }
+}
+
+export function ehUrlDoBlob(url: string): boolean {
+  try {
+    return new URL(url).hostname.endsWith('.blob.vercel-storage.com');
+  } catch {
+    return false;
+  }
+}
