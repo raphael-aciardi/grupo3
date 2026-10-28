@@ -1,0 +1,341 @@
+SDD — SISTEMA DE GESTÃO DE VENDAS E COMISSÕES
+Software Design Document · versão de 26/10/2026
+
+======================================================================
+1. INTRODUÇÃO
+======================================================================
+
+Este SDD (Software Design Document) define como será construído o Sistema de Gestão de Vendas: uma aplicação web com login por senha para cadastrar produtos com fotos, registrar vendas, calcular comissões automaticamente e acompanhar pagamentos pendentes e recebidos.
+
+Escopo. Um único cliente (vendedor autônomo) usando o sistema no navegador. Ficam fora do escopo: emissão de nota fiscal, integração com meios de pagamento, aplicativo móvel nativo e múltiplas empresas.
+
+Definições.
+- Comissão: valor que o cliente recebe por uma venda, calculado como percentual sobre o valor vendido.
+- Status do pagamento: situação da comissão — Pendente ou Recebida.
+- Material: produto vendido pelo cliente, cadastrado com foto.
+
+Referências.
+- Entrega 1 — Proposta de Desenvolvimento do Projeto Bootcamp Extensionista, v. 5.0 (Bauru, 2026).
+- Evidência do contato inicial com o cliente, 04/10/2026:
+  https://drive.google.com/file/d/1ApTbJkY9Q6arffkYaQBxOljDMhLXyHdm/view?usp=sharing
+
+======================================================================
+2. VISÃO GERAL DO SISTEMA
+======================================================================
+
+O sistema substitui o controle informal das comissões por um registro único onde cada venda já nasce com sua comissão calculada e um status de pagamento.
+
+Problema. O cliente atua em vendas e hoje não tem uma forma prática de consultar valores, percentuais e histórico das comissões, nem de identificar quais pagamentos ainda estão pendentes.
+
+Objetivos.
+1. Centralizar produtos, vendas e comissões em um só lugar, protegido por senha.
+2. Calcular a comissão de cada venda automaticamente, sem conta manual.
+3. Mostrar em segundos o histórico e o total pendente e recebido.
+
+Partes interessadas.
+| Papel                      | Nome                                                                                                   | Interesse no sistema                                     |
+|----------------------------|--------------------------------------------------------------------------------------------------------|----------------------------------------------------------|
+| Cliente / usuário final    | Bruno Esteves Moreira                                                                                  | Usa o sistema no dia a dia e valida os requisitos         |
+| Equipe de desenvolvimento  | Giovanna Takamori, Raphael Aciardi Fabricio, João Pedro Messias, Bruno Henrique Lima Golçalves, João Paulo Mazzo | Projeta, constrói, testa e entrega               |
+| Professor responsável      | Roque Maitino Neto                                                                                     | Orienta e avalia o projeto (Bootcamp Governança de T.I)   |
+
+Período. 04/10/2026 a 02/12/2026.
+
+======================================================================
+3. REQUISITOS
+======================================================================
+
+São 12 requisitos funcionais: os 10 da demanda confirmada com o cliente em 04/10/2026, ajustados ao protótipo de telas de 26/10/2026, mais RF11 e RF12, que vieram do protótipo. A prioridade segue a ordem das etapas do plano: o que entra até 20/11 é Alta, o que entra até 27/11 é Média, e o que pode ficar para os ajustes finais é Baixa.
+
+Requisitos funcionais
+| ID   | Requisito                                                                                                  | Prioridade |
+|------|------------------------------------------------------------------------------------------------------------|------------|
+| RF01 | Permitir acesso ao sistema somente com senha (usuário único, sem campo de login)                           | Alta       |
+| RF02 | Permitir sair da sessão, trocar a senha e editar o nome do perfil                                          | Alta       |
+| RF03 | Cadastrar, editar, listar, buscar e desativar produtos (materiais), com categoria e fornecedor             | Alta       |
+| RF04 | Anexar uma foto a cada produto                                                                             | Alta       |
+| RF05 | Definir o percentual de comissão de cada produto                                                           | Alta       |
+| RF06 | Registrar uma venda com produto, fornecedor, valor, data, status inicial da comissão e foto opcional       | Alta       |
+| RF07 | Calcular a comissão da venda automaticamente ao salvá-la                                                   | Alta       |
+| RF08 | Marcar a comissão como Pendente ou Recebida, com data do recebimento                                       | Média      |
+| RF09 | Consultar comissões e histórico de vendas com filtros por período, produto, fornecedor e status            | Média      |
+| RF10 | Mostrar um painel com comissões previstas, recebidas e pendentes, total de vendas e gráfico de evolução mensal | Média  |
+| RF11 | Gerar relatórios de vendas, de comissões e por fornecedor, com download em CSV                             | Média      |
+| RF12 | Configurar preferências de notificação e baixar um backup dos dados em JSON                                | Baixa      |
+
+Requisitos não funcionais
+| ID    | Requisito         | Critério de aceite                                                                              |
+|-------|-------------------|-------------------------------------------------------------------------------------------------|
+| RNF01 | Segurança         | Senhas guardadas com hash (nunca em texto puro); todas as telas, exceto o login, exigem sessão ativa |
+| RNF02 | Usabilidade       | Registrar uma venda em até 3 cliques a partir do painel; textos em português                   |
+| RNF03 | Compatibilidade   | Funciona nas versões atuais de Chrome, Edge e Firefox, inclusive em tela de celular             |
+| RNF04 | Desempenho        | Telas de consulta abrem em menos de 2 segundos com até 5.000 vendas                             |
+| RNF05 | Confiabilidade    | Backup automático do banco (restauração por ponto no tempo do Neon) e fotos guardadas no Vercel Blob, fora do servidor |
+| RNF06 | Manutenibilidade  | Código versionado em repositório Git, com instruções de instalação                              |
+
+Os critérios numéricos dos RNF são uma proposta da equipe e devem ser validados com o cliente.
+
+======================================================================
+4. ARQUITETURA DO SISTEMA
+======================================================================
+
+O sistema usa 3 camadas: telas web no navegador, uma API REST em NestJS (Node.js com TypeScript) no servidor e o armazenamento (banco PostgreSQL no Neon e fotos no Vercel Blob). Toda regra de negócio fica no servidor.
+
+Diagrama (o navegador só fala com a API; só o servidor toca no banco e nas fotos):
+
+  +---------------------------+            +--------------------------------+            +-------------------+
+  | Navegador (React)         |            | API NestJS (Vercel)            |    SQL     | Neon (Postgres)   |
+  | React + Vite, shadcn/ui   |  API JSON  |  - Autenticação     RF01, RF02 | <--------> | usuario, produto, |
+  | 10 telas (protótipo)      | <--------> |  - Produtos e fotos RF03-05    |            | venda, comissao   |
+  | Formulários: RHF + Zod    |            |  - Vendas           RF06       |            +-------------------+
+  +---------------------------+            |  - Comissões        RF07,08,10 |  arquivos  +-------------------+
+                                           |  - Relatórios       RF09, RF11 | <--------> | Vercel Blob       |
+                                           +--------------------------------+            | Fotos             |
+                                                                                         +-------------------+
+
+A comissão é calculada apenas no servidor (módulo Comissões): o navegador nunca envia o valor da comissão pronto, só os dados da venda.
+
+| Camada               | Tecnologia                      | Uso no sistema                                                                  |
+|----------------------|---------------------------------|---------------------------------------------------------------------------------|
+| Front-end            | React com Vite                  | SPA com as telas do sistema, em TypeScript                                      |
+| Componentes de tela  | shadcn/ui                       | Botões, tabelas, formulários, diálogos, gráfico e cartões do painel             |
+| Formulários          | React Hook Form + Zod           | Estado dos formulários e validação por esquemas Zod                             |
+| Back-end             | NestJS (Node.js + TypeScript)   | API REST com módulos por domínio; validação com class-validator; sessão em cookie |
+| Banco de dados       | PostgreSQL no Neon (Vercel)     | Acesso pelo Prisma (schema.prisma e Prisma Migrate); conexão em pool por DATABASE_URL com SSL |
+| Arquivos (fotos)     | Vercel Blob                     | Upload pelo back-end; o banco guarda só a URL                                   |
+| Hospedagem           | Vercel                          | Front estático e API NestJS como função serverless no mesmo domínio             |
+| Ferramentas          | Git, npm, Nest CLI, Figma       | Figma para os protótipos das telas                                              |
+
+A stack foi definida pela equipe em 25/10/2026 e substitui o Python citado na Entrega 1. Em 26/10/2026 o back-end passou de Java (Spring Boot) para NestJS, o banco passou de SQLite para PostgreSQL no Neon, as fotos passaram para o Vercel Blob com hospedagem na Vercel, e o acesso ao banco passou a ser pelo Prisma.
+
+======================================================================
+5. MODELO DE DADOS
+======================================================================
+
+O banco PostgreSQL (Neon) tem 4 tabelas de negócio, descritas no schema.prisma, mais uma de sessões de login: um produto tem muitas vendas, e cada venda gera exatamente uma comissão. O percentual é copiado para a comissão no momento da venda, para que mudar o percentual de um produto não altere comissões antigas. Valores em dinheiro usam NUMERIC(12,2), nunca ponto flutuante (no Prisma, Decimal @db.Decimal(12,2)).
+
+usuario
+| Campo       | Tipo               | Regra                                                   |
+|-------------|--------------------|---------------------------------------------------------|
+| id          | INTEGER (identity) | Chave primária; só existe uma linha (usuário único)     |
+| nome        | TEXT               | Obrigatório; editável em Configurações > Perfil         |
+| senha_hash  | TEXT               | Hash bcrypt da senha                                    |
+| criado_em   | TIMESTAMPTZ        | Preenchido pelo sistema                                 |
+
+produto
+| Campo                | Tipo               | Regra                                                  |
+|----------------------|--------------------|--------------------------------------------------------|
+| id                   | INTEGER (identity) | Chave primária                                         |
+| nome                 | TEXT               | Obrigatório                                            |
+| categoria            | TEXT               | Obrigatória (ex.: Informática, Móveis)                 |
+| fornecedor           | TEXT               | Obrigatório (ex.: Dell, Logitech)                      |
+| descricao            | TEXT               | Opcional                                               |
+| preco                | NUMERIC(12,2)      | Maior que 0                                            |
+| percentual_comissao  | NUMERIC(5,2)       | Entre 0 e 100                                          |
+| foto_url             | TEXT               | URL pública do arquivo no Vercel Blob                  |
+| ativo                | BOOLEAN            | Desativado em vez de apagado quando tem vendas         |
+
+venda
+| Campo           | Tipo               | Regra                                                 |
+|-----------------|--------------------|-------------------------------------------------------|
+| id              | INTEGER (identity) | Chave primária                                        |
+| produto_id      | INTEGER            | Chave estrangeira para produto                        |
+| data_venda      | DATE               | Obrigatória                                           |
+| quantidade      | INTEGER            | Maior que 0; o formulário atual sempre envia 1        |
+| valor_unitario  | NUMERIC(12,2)      | Com quantidade 1, é o valor da venda digitado         |
+| valor_total     | NUMERIC(12,2)      | quantidade × valor_unitario                           |
+| foto_url        | TEXT               | Opcional; foto da venda no Vercel Blob                |
+| observacao      | TEXT               | Opcional                                              |
+
+O campo comprador saiu: o protótipo não o usa. O fornecedor da venda é o do produto, lido pela chave estrangeira.
+
+comissao
+| Campo             | Tipo               | Regra                                                              |
+|-------------------|--------------------|--------------------------------------------------------------------|
+| id                | INTEGER (identity) | Chave primária                                                     |
+| venda_id          | INTEGER            | Chave estrangeira para venda, única (1 para 1), ON DELETE CASCADE  |
+| percentual        | NUMERIC(5,2)       | Cópia do percentual do produto na data da venda                    |
+| valor             | NUMERIC(12,2)      | Calculado (seção 6)                                                |
+| status            | TEXT               | Pendente ou Recebida (CHECK)                                       |
+| data_recebimento  | DATE               | Preenchida quando o status vira Recebida                           |
+
+======================================================================
+6. DESIGN DETALHADO DOS MÓDULOS
+======================================================================
+
+O back-end NestJS tem 5 módulos de domínio, cada um com controller (só HTTP), service (regra de negócio) e DTOs; os tipos das tabelas vêm do Prisma Client, seguindo a arquitetura padrão do NestJS. A regra de negócio central é o cálculo da comissão, feito no servidor no momento em que a venda é salva.
+
+| Módulo        | Responsabilidade                                                                                         | Requisitos        |
+|---------------|----------------------------------------------------------------------------------------------------------|-------------------|
+| Autenticação  | Login só com senha, logout, troca de senha, perfil e proteção das rotas                                  | RF01, RF02        |
+| Produtos      | CRUD, busca por nome, categoria ou fornecedor, upload e validação da foto                                | RF03, RF04, RF05  |
+| Vendas        | Registro com status inicial e foto opcional, edição e exclusão                                           | RF06              |
+| Comissões     | Cálculo, mudança de status, totais e evolução mensal                                                     | RF07, RF08, RF10  |
+| Relatórios    | Filtros por período, produto, fornecedor e status; relatórios de vendas, comissões e por fornecedor      | RF09, RF11        |
+
+O backup e as preferências de notificação (RF12) ficam no front: o backup é montado a partir de GET /produtos e GET /vendas, e as preferências ficam no navegador.
+
+Estrutura do back-end (NestJS)
+    backend/
+      prisma/
+        schema.prisma      modelos usuario, produto, venda, comissao e sessao
+        migrations/        geradas pelo Prisma Migrate
+        seed.ts            cria o primeiro usuário
+      src/
+        main.ts            ValidationPipe global, prefixo /api, filtro de erros
+        app.module.ts      ConfigModule, PrismaModule e os módulos de domínio
+        config/            variáveis de ambiente validadas
+        common/            guards, filtros, interceptors e decorators compartilhados
+        prisma/            PrismaModule (global) e PrismaService
+        modules/
+          auth/            login, logout, troca de senha, guard de sessão
+          produtos/        controller, service, dto/, upload da foto
+          vendas/          controller, service, dto/
+          comissoes/       controller, service, dto/, domain/ (cálculo)
+          relatorios/      controller, service, dto/
+      test/                testes e2e (Supertest)
+
+Módulos conversam por exports/imports (ex.: Vendas usa o ProdutosService exportado). Criar a venda e a comissão acontece numa única transação (prisma.$transaction).
+
+Cálculo da comissão (RF07)
+
+    valor_comissao = quantidade × valor_unitario × (percentual / 100)
+
+O valor é arredondado para 2 casas decimais. Como o formulário envia quantidade 1, na prática é o valor da venda × percentual. Exemplo: Notebook Dell Inspiron vendido por R$ 2.500,00 com 5% de comissão gera R$ 125,00. Se a venda for editada, a comissão é recalculada com o percentual guardado nela, não com o percentual atual do produto.
+
+Ciclo de vida da comissão (RF08)
+1. Ao salvar a venda, a comissão é criada com o status escolhido no campo "Status da venda": Pendente (padrão) ou Recebida. Se for Recebida, a data de recebimento é a data da venda.
+2. Quando o cliente recebe o pagamento, marca a comissão como Recebida e informa a data do recebimento.
+3. Um recebimento marcado por engano pode voltar para Pendente; a data do recebimento é apagada.
+4. Excluir uma venda exclui a comissão junto (exclusão em cascata), após confirmação na tela.
+
+Upload de fotos (RF04)
+- Aceita JPG, PNG e WEBP com até 4 MB (abaixo do limite de 4,5 MB por requisição das funções da Vercel), validados no front e no back-end (ParseFilePipe).
+- O back-end envia o arquivo ao Vercel Blob (put) com um nome gerado pelo sistema (UUID), nunca o nome original.
+- O banco guarda só a URL devolvida pelo Blob; ao trocar a foto, a antiga é apagada (del).
+- Vale para a foto do produto (obrigatória no cadastro) e para a foto opcional da venda.
+
+Casos de uso principais
+1. Entrar no sistema com a senha.
+2. Cadastrar um produto com foto, categoria, fornecedor e percentual de comissão.
+3. Registrar uma venda e ver a comissão calculada.
+4. Marcar uma comissão como recebida (em Comissões ou nos Detalhes da comissão).
+5. Consultar o histórico e os totais previsto, recebido e pendente de um período.
+6. Gerar um relatório e baixar em CSV.
+7. Trocar a senha e baixar o backup em Configurações.
+
+======================================================================
+7. INTERFACES
+======================================================================
+
+São 10 telas em React, montadas com componentes shadcn/ui e fiéis ao protótipo de 26/10/2026: menu lateral azul-marinho no computador; no celular, cabeçalho com menu ☰ e barra inferior com Início, Produtos, Vendas, Comissões e Mais. A API JSON atende essas telas. Todas as rotas, exceto o login, exigem sessão ativa e respondem 401 sem ela.
+
+Telas
+| Tela                   | O que mostra                                                                                                   | Ações                                                              |
+|------------------------|----------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------|
+| Login                  | Painel azul com o nome do sistema; campo Senha                                                                 | Entrar, Alterar senha (leva a Configurações após entrar)           |
+| Início                 | Cartões de comissões previstas, recebidas e pendentes e total de vendas; gráfico dos últimos 6 meses; últimas vendas | Ver histórico                                                |
+| Produtos e Materiais   | Tabela com imagem, nome, categoria, fornecedor e comissão (%); busca e filtros; paginação de 10                | Novo produto, editar, excluir                                      |
+| Formulário de produto  | Dados do produto, categoria, fornecedor e prévia da foto                                                       | Salvar, trocar foto                                                |
+| Registrar Venda        | Produto, fornecedor, valor, data, status da venda, observações e foto opcional; comissão calculada na hora     | Cancelar, Salvar venda                                             |
+| Comissões              | Filtros de período, produto e fornecedor; totais previsto, recebido e pendente; tabela de comissões            | Buscar, abrir detalhes                                             |
+| Detalhes da Comissão   | Produto com foto, fornecedor, categoria, valores; status com data de pagamento e observações                   | Marcar como recebida ou pendente, editar venda, excluir venda, voltar |
+| Histórico              | Filtros; tabela de vendas e comissões; paginação de 10                                                         | Buscar, abrir detalhes                                             |
+| Relatórios             | Filtros de período, produto, fornecedor e status; relatórios de vendas, comissões e por fornecedor             | Gerar relatório, baixar CSV                                        |
+| Configurações          | Perfil, Alterar senha, Notificações, Backup e Sobre o sistema                                                  | Salvar nome, trocar senha, ligar avisos, baixar backup             |
+
+A exclusão de produto ou venda sempre passa por uma janela de confirmação com o nome do item.
+
+API (rotas propostas)
+| Método | Rota                  | Função                                                                                                   |
+|--------|-----------------------|----------------------------------------------------------------------------------------------------------|
+| POST   | /api/login            | Abre a sessão com { senha }; 401 = senha incorreta                                                       |
+| POST   | /api/logout           | Encerra a sessão                                                                                         |
+| PUT    | /api/usuario          | Atualiza o nome do perfil ({ nome })                                                                     |
+| PUT    | /api/usuario/senha    | Troca a senha (senha atual e nova)                                                                       |
+| GET    | /api/produtos         | Lista produtos (filtros busca, categoria, fornecedor, ativo)                                             |
+| POST   | /api/produtos         | Cria produto (multipart: partes produto em JSON e foto)                                                  |
+| PUT    | /api/produtos/{id}    | Edita produto (multipart; foto opcional)                                                                 |
+| DELETE | /api/produtos/{id}    | Desativa produto                                                                                         |
+| GET    | /api/vendas           | Lista vendas com nome, categoria, fornecedor e foto do produto e a comissão embutida (filtros de, ate, produto, fornecedor, status) |
+| POST   | /api/vendas           | Registra venda e cria a comissão; aceita statusComissao (PENDENTE ou RECEBIDA). JSON, ou multipart (venda + foto) quando tem foto |
+| PUT    | /api/vendas/{id}      | Edita venda e recalcula a comissão (JSON ou multipart)                                                   |
+| DELETE | /api/vendas/{id}      | Exclui venda e comissão                                                                                  |
+| PATCH  | /api/comissoes/{id}   | Muda o status e a data de recebimento                                                                    |
+| GET    | /api/resumo           | Totais pendente e recebido por período                                                                   |
+
+Erros de validação respondem 400 com a lista de campos inválidos, para a tela mostrar a mensagem ao lado de cada campo. Os formulários validam antes de enviar, com esquemas Zod no React Hook Form; o back-end repete a validação com class-validator nos DTOs (ValidationPipe global), porque a do navegador pode ser contornada.
+
+======================================================================
+8. SEGURANÇA, TESTES E IMPLANTAÇÃO
+======================================================================
+
+Como o sistema guarda dados financeiros do cliente, a segurança cobre senha, sessão, entrada de dados e arquivos. Os testes concentram-se no cálculo da comissão, que é o ponto onde um erro custa dinheiro.
+
+Segurança
+- Senha guardada com hash bcrypt (custo 10 ou maior); nunca em texto puro nem em log.
+- Sessão em cookie HttpOnly e SameSite=Lax, expirando após 30 minutos sem uso. Como a API roda em função serverless, sem memória entre chamadas, a sessão é guardada no PostgreSQL.
+- Bloqueio de 5 minutos após 5 tentativas de login erradas (@nestjs/throttler, com a contagem guardada no banco).
+- Acesso ao banco só pelo Prisma Client (consultas parametrizadas; SQL manual só com $queryRaw em template), contra SQL injection.
+- O React escapa os textos ao exibir; dangerouslySetInnerHTML não é usado, contra XSS.
+- Upload limitado por tipo e tamanho, com nome de arquivo gerado pelo sistema.
+- Em produção, acesso apenas por HTTPS.
+
+Testes
+| Tipo                   | O que cobre                                                                                     | Ferramenta                          |
+|------------------------|-------------------------------------------------------------------------------------------------|-------------------------------------|
+| Unitário (back-end)    | Cálculo e arredondamento da comissão, regras de status, services com dependências simuladas      | Jest + Test.createTestingModule     |
+| Integração (back-end)  | Cada rota da API com um branch de teste do Neon (PostgreSQL): 400 com erros por campo, 401 sem sessão, 404 | Jest + Supertest (e2e)     |
+| Unitário (front-end)   | Esquemas Zod e formulários de produto e venda                                                   | Vitest + React Testing Library      |
+| Funcional              | Os casos de uso da seção 6, de ponta a ponta no navegador                                       | Roteiro manual com prints           |
+| Aceitação              | Uso real pelo cliente na apresentação                                                           | Feedback registrado até 03/12/2026  |
+
+Implantação
+- Repositório Git com backend/ (NestJS) e frontend/ (React com Vite), ambos em TypeScript.
+- Hospedagem na Vercel: o front como site estático e a API NestJS como função serverless no mesmo projeto, sob /api. Mesmo domínio, então o cookie de sessão funciona sem CORS.
+- Banco PostgreSQL no Neon, pela integração da Vercel; a conexão fica em DATABASE_URL, com SSL; a conexão direta, usada pelas migrations, fica em DIRECT_URL.
+- Fotos no Vercel Blob; o token fica em BLOB_READ_WRITE_TOKEN. A função serverless não tem disco permanente, então nenhum arquivo é salvo no servidor.
+- No deploy, prisma generate gera o Prisma Client e prisma migrate deploy aplica as migrations pela conexão direta (DIRECT_URL); prisma db seed cria o primeiro usuário.
+- Desenvolvimento local com Node.js 20 ou superior e um branch do Neon só para desenvolvimento.
+- Cópia de segurança: restauração por ponto no tempo do Neon; as fotos ficam no Blob.
+
+======================================================================
+9. CRONOGRAMA, RISCOS E PRÓXIMOS PASSOS
+======================================================================
+
+A etapa 3 é a mais longa e a mais arriscada: concentra login, produtos, vendas e o cálculo da comissão em duas semanas.
+
+Cronograma (o sistema é entregue ao cliente em 3 de dezembro, após 5 etapas)
+| Etapa                                   | Período              |
+|-----------------------------------------|----------------------|
+| 1. Requisitos com o cliente             | 04/10 a 23/10/2026   |
+| 2. Planejamento e protótipos            | 24/10 a 06/11/2026   |
+| 3. Login, produtos e vendas             | 07/11 a 20/11/2026   |
+| 4. Histórico, pagamentos e testes       | 21/11 a 27/11/2026   |
+| 5. Apresentação e ajustes               | 28/11 a 03/12/2026   |
+| Entrega ao cliente                      | 03/12/2026           |
+
+Cada etapa vai do dia seguinte ao prazo da anterior até o seu próprio prazo, conforme o plano da Entrega 1.
+
+Riscos
+| Risco                                              | Impacto                              | Mitigação                                                                                  |
+|----------------------------------------------------|--------------------------------------|--------------------------------------------------------------------------------------------|
+| Requisitos mudarem depois dos protótipos           | Retrabalho na etapa 3                | Validar os protótipos com o cliente antes de 06/11                                         |
+| Etapa 3 atrasar                                    | Etapas 4 e 5 ficam comprimidas       | Entregar primeiro os requisitos de prioridade Alta; os de prioridade Média podem ir para a etapa 4 |
+| Cliente indisponível para validar                  | Decisões tomadas sem ele             | Combinar por mensagem as datas de validação de cada etapa                                  |
+| Perda de dados do banco ou das fotos               | Perda do histórico de comissões      | Restauração por ponto no tempo do Neon e fotos no Vercel Blob (RNF05)                      |
+| Limites dos planos gratuitos (Neon, Vercel, Blob)  | Banco pausado ou upload recusado     | Conferir os limites antes da entrega; fotos com até 4 MB (Vercel: 4,5 MB por requisição)                             |
+
+Premissas
+- Um único usuário usa o sistema, por isso o acesso é só por senha.
+- Cada venda gera uma única comissão, paga de uma vez.
+- O percentual de comissão é definido por produto.
+- Cada venda registra uma unidade; o valor digitado é o total da venda.
+- A comissão tem só dois status, Pendente e Recebida (o "Paga" do protótipo foi tratado como Recebida).
+
+Perguntas em aberto para o cliente
+[ ] O percentual de comissão é fixo por produto ou pode mudar a cada venda?
+[ ] Uma comissão pode ser paga em parcelas?
+[ ] Uma venda pode ter mais de uma unidade do mesmo produto?
+[ ] "Paga" e "Recebida" são a mesma situação, ou existe um terceiro status (e o que significa o selo vermelho do protótipo)?
+[ ] A data final é 02/12 (período do projeto) ou 03/12 (prazo da etapa 5)?
