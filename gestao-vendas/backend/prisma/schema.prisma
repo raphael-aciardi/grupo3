@@ -1,0 +1,107 @@
+// Modelo de dados do Sistema de Gestão de Vendas e Comissões (SDD, seção 5).
+// Tabelas e colunas em snake_case no banco; campos em camelCase no código.
+// Dinheiro em NUMERIC(12,2) e percentuais em NUMERIC(5,2): nunca ponto flutuante.
+
+generator client {
+  provider = "prisma-client-js"
+  // "native" para o desenvolvimento; "rhel-openssl-3.0.x" é o runtime das funções da Vercel.
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  // Conexão em pool (Neon: host com "-pooler"), usada pela API.
+  url       = env("DATABASE_URL")
+  // Conexão direta, usada pelo Prisma Migrate.
+  directUrl = env("DIRECT_URL")
+}
+
+enum StatusComissao {
+  PENDENTE
+  RECEBIDA
+}
+
+/// Usuário único do sistema (o acesso é só por senha).
+model Usuario {
+  id               Int       @id @default(autoincrement())
+  nome             String
+  senhaHash        String    @map("senha_hash")
+  /// Senhas erradas seguidas; zera no acerto ou quando o bloqueio começa.
+  tentativasFalhas Int       @default(0) @map("tentativas_falhas")
+  /// Fim do bloqueio de login (5 minutos após 5 senhas erradas).
+  bloqueadoAte     DateTime? @map("bloqueado_ate") @db.Timestamptz(3)
+  criadoEm         DateTime  @default(now()) @map("criado_em") @db.Timestamptz(3)
+  sessoes          Sessao[]
+
+  @@map("usuario")
+}
+
+/// Sessões de login. Guardadas no banco porque a API roda como função serverless.
+model Sessao {
+  id        Int      @id @default(autoincrement())
+  /// SHA-256 do token do cookie (o token em si nunca é gravado).
+  tokenHash String   @unique @map("token_hash")
+  usuarioId Int      @map("usuario_id")
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  /// Renovada a cada uso (expira após 30 minutos sem uso).
+  expiraEm  DateTime @map("expira_em") @db.Timestamptz(3)
+  criadaEm  DateTime @default(now()) @map("criada_em") @db.Timestamptz(3)
+
+  @@index([expiraEm])
+  @@map("sessao")
+}
+
+model Produto {
+  id                 Int      @id @default(autoincrement())
+  nome               String
+  categoria          String
+  fornecedor         String
+  descricao          String?
+  preco              Decimal  @db.Decimal(12, 2)
+  percentualComissao Decimal  @map("percentual_comissao") @db.Decimal(5, 2)
+  fotoUrl            String   @map("foto_url")
+  /// DELETE desativa (o produto pode ter vendas).
+  ativo              Boolean  @default(true)
+  criadoEm           DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm       DateTime @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  vendas             Venda[]
+
+  @@index([ativo])
+  @@map("produto")
+}
+
+model Venda {
+  id            Int       @id @default(autoincrement())
+  produtoId     Int       @map("produto_id")
+  produto       Produto   @relation(fields: [produtoId], references: [id], onDelete: Restrict)
+  dataVenda     DateTime  @map("data_venda") @db.Date
+  quantidade    Int
+  valorUnitario Decimal   @map("valor_unitario") @db.Decimal(12, 2)
+  /// quantidade x valor_unitario
+  valorTotal    Decimal   @map("valor_total") @db.Decimal(12, 2)
+  fotoUrl       String?   @map("foto_url")
+  observacao    String?
+  criadoEm      DateTime  @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm  DateTime  @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  comissao      Comissao?
+
+  @@index([dataVenda])
+  @@index([produtoId])
+  @@map("venda")
+}
+
+/// Uma comissão por venda (1 para 1); apagada junto com a venda.
+model Comissao {
+  id              Int            @id @default(autoincrement())
+  vendaId         Int            @unique @map("venda_id")
+  venda           Venda          @relation(fields: [vendaId], references: [id], onDelete: Cascade)
+  /// Cópia do percentual do produto na data da venda.
+  percentual      Decimal        @db.Decimal(5, 2)
+  valor           Decimal        @db.Decimal(12, 2)
+  status          StatusComissao @default(PENDENTE)
+  /// Preenchida só quando RECEBIDA.
+  dataRecebimento DateTime?      @map("data_recebimento") @db.Date
+
+  @@index([status])
+  @@map("comissao")
+}
