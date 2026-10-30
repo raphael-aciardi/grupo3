@@ -1,5 +1,5 @@
 import type { Comissao, StatusComissao } from './comissao'
-import type { Id } from './usuario'
+import type { Dono, Id } from './usuario'
 
 export interface Venda {
   id: Id
@@ -24,6 +24,8 @@ export interface VendaDetalhada extends Venda {
   produtoCategoria: string
   produtoFornecedor: string
   comissao: Comissao
+  /** Vendedor dono da venda (o mesmo do produto). */
+  dono: Dono
 }
 
 export interface DadosVenda {
@@ -43,4 +45,6 @@ export interface FiltroVendas {
   produto?: Id
   fornecedor?: string
   status?: StatusComissao
+  /** Id do vendedor; só vale para o admin (para o vendedor é sempre ele mesmo). */
+  usuario?: Id
 }

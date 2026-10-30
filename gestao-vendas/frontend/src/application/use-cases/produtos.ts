@@ -8,9 +8,17 @@ import {
   type Repositorios,
 } from '@/domain'
 
-export async function listarProdutos(repos: Repositorios, opcoes: { somenteAtivos?: boolean } = {}): Promise<Produto[]> {
+export interface OpcoesListaProdutos {
+  somenteAtivos?: boolean
+  /** Só os produtos deste dono. O admin recebe os de todos; para escolher onde vender, passe o próprio id. */
+  donoId?: Id
+}
+
+export async function listarProdutos(repos: Repositorios, opcoes: OpcoesListaProdutos = {}): Promise<Produto[]> {
   const produtos = await repos.produtos.listar()
-  return opcoes.somenteAtivos ? produtos.filter((p) => p.ativo) : produtos
+  return produtos.filter(
+    (p) => (!opcoes.somenteAtivos || p.ativo) && (opcoes.donoId === undefined || p.dono.id === opcoes.donoId),
+  )
 }
 
 /** A API não tem GET /produtos/{id}; buscamos na listagem. */

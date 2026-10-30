@@ -1,4 +1,4 @@
-import type { Id } from './usuario'
+import type { Dono, Id } from './usuario'
 
 export interface Produto {
   id: Id
@@ -14,6 +14,8 @@ export interface Produto {
   percentualComissao: number
   fotoUrl: string
   ativo: boolean
+  /** Usuário dono do produto (o admin vê os de todos). */
+  dono: Dono
 }
 
 /** Dados enviados ao salvar um produto (a foto vai à parte, como arquivo). */

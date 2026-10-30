@@ -39,6 +39,7 @@ function venda(
       status,
       ...(status === 'RECEBIDA' ? { dataRecebimento: dataVenda } : {}),
     },
+    dono: { id: 1, nome: 'Bruno Moreira' },
   }
 }
 
@@ -108,7 +109,14 @@ describe('evolucaoMensal', () => {
 })
 
 describe('produtos: busca e listas de filtro', () => {
-  const base = { descricao: undefined, preco: 1, percentualComissao: 5, fotoUrl: '', ativo: true }
+  const base = {
+    descricao: undefined,
+    preco: 1,
+    percentualComissao: 5,
+    fotoUrl: '',
+    ativo: true,
+    dono: { id: 1, nome: 'Bruno Moreira' },
+  }
   const produtos: Produto[] = [
     { ...base, id: 1, nome: 'Notebook Dell Inspiron', categoria: 'Informática', fornecedor: 'Dell' },
     { ...base, id: 2, nome: 'Mouse Sem Fio', categoria: 'Informática', fornecedor: 'Logitech' },

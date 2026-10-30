@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useAtualizarPerfil, useAuth } from '@/application'
-import { perfilSchema, type PerfilDados } from '@/domain'
+import { ROTULO_PAPEL, perfilSchema, type PerfilDados } from '@/domain'
 import { BotaoEnviar } from '@/presentation/components/BotaoEnviar'
 import { Alert, AlertDescription } from '@/presentation/components/ui/alert'
 import {
@@ -43,6 +43,14 @@ export function PerfilForm() {
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(enviar)} noValidate className="space-y-4">
+        {usuario ? (
+          <dl className="grid gap-x-6 gap-y-1 rounded-lg border bg-muted/40 p-4 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
+            <dt className="text-muted-foreground">Login</dt>
+            <dd className="font-medium">{usuario.login}</dd>
+            <dt className="text-muted-foreground">Papel</dt>
+            <dd className="font-medium">{ROTULO_PAPEL[usuario.papel]}</dd>
+          </dl>
+        ) : null}
         {erroGeral ? (
           <Alert variant="destructive">
             <AlertCircle aria-hidden="true" />

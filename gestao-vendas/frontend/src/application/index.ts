@@ -6,6 +6,7 @@ export { useRecurso, type Recurso, type EstadoRecurso } from './hooks/useRecurso
 export { useAcao } from './hooks/useAcao'
 export { useLogin, useLogout, useAlterarSenha, useAtualizarPerfil, usePreferencias } from './hooks/useAuthHooks'
 export { useProdutos, useProduto, useSalvarProduto, useDesativarProduto } from './hooks/useProdutos'
+export { useUsuarios, useSalvarUsuario, useAlterarSituacaoUsuario, useRedefinirSenha } from './hooks/useUsuarios'
 export {
   useRegistrarVenda,
   useAtualizarVenda,

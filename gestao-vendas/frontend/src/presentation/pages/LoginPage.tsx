@@ -4,25 +4,19 @@ import { useAuth } from '@/application'
 import { Alert, AlertDescription } from '@/presentation/components/ui/alert'
 import { LoginForm } from '@/presentation/forms/LoginForm'
 import { LOGO_ICONE as LogoIcone } from '@/presentation/layouts/navegacao'
+import { destinoSalvo } from '@/presentation/lib/navegacao'
 
 const ROTA_ALTERAR_SENHA = '/configuracoes/senha'
 
-function destinoDepoisDoLogin(state: unknown): string {
-  if (typeof state === 'object' && state !== null && 'de' in state && typeof state.de === 'string') {
-    return state.de.startsWith('/') && state.de !== '/login' ? state.de : '/'
-  }
-  return '/'
-}
-
 /**
  * Login do protótipo (quadro 1): painel azul-marinho à esquerda e cartão "Acesso ao Sistema".
- * "Alterar senha" exige saber a senha atual, então leva ao formulário depois de entrar.
+ * Acesso com login e senha. "Alterar senha" exige saber a senha atual, então leva ao formulário depois de entrar.
  */
 export function LoginPage({ dica }: { dica?: string }) {
   const { autenticado, motivoSaida } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
-  const destino = destinoDepoisDoLogin(location.state)
+  const destino = destinoSalvo(location.state)
   const vaiAlterarSenha = destino === ROTA_ALTERAR_SENHA
 
   if (autenticado) return <Navigate to={destino} replace />
@@ -55,7 +49,7 @@ export function LoginPage({ dica }: { dica?: string }) {
               <Lock className="size-6" aria-hidden="true" />
             </span>
             <h1 className="mt-4 text-xl font-semibold">Acesso ao Sistema</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Digite sua senha para continuar.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Digite seu login e sua senha para continuar.</p>
 
             <div className="mt-6 space-y-4">
               {motivoSaida === 'expirada' ? (
@@ -67,7 +61,7 @@ export function LoginPage({ dica }: { dica?: string }) {
               {vaiAlterarSenha ? (
                 <Alert className="text-left">
                   <Info aria-hidden="true" />
-                  <AlertDescription>Entre com a senha atual para abrir “Alterar senha”.</AlertDescription>
+                  <AlertDescription>Entre com seu login e a senha atual para abrir “Alterar senha”.</AlertDescription>
                 </Alert>
               ) : null}
               <LoginForm onEntrou={() => navigate(destino, { replace: true })} />

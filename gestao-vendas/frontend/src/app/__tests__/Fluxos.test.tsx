@@ -1,26 +1,29 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { NaoAutenticadoError } from '@/domain'
+import { ErroInesperado, NaoAutenticadoError } from '@/domain'
 import { SENHA_EXEMPLO } from '@/infrastructure'
-import { criarReposDeTeste, escolherOpcao, moeda, renderizarApp } from './renderizarApp'
+import {
+  LOGIN_ADMIN,
+  criarReposDeTeste,
+  entrarPelaTela,
+  escolherOpcao,
+  moeda,
+  renderizarApp,
+} from './renderizarApp'
 
-describe('Acesso só com senha', () => {
-  it('modo demonstração: entra com qualquer senha, sem campo de login', async () => {
+describe('Acesso com login e senha', () => {
+  it('mostra os campos Login e Senha com o autocomplete certo e valida antes de enviar', async () => {
     const { user } = await renderizarApp('/', { logado: false })
 
     await screen.findByRole('heading', { name: 'Acesso ao Sistema' })
-    expect(screen.queryByLabelText(/login/i)).not.toBeInTheDocument()
-    await user.type(screen.getByLabelText('Senha'), 'qualquer-coisa')
-    await user.click(screen.getByRole('button', { name: 'Entrar' }))
-    expect(await screen.findByRole('heading', { name: 'Olá!' })).toBeInTheDocument()
-  })
-
-  it('exige a senha antes de enviar e permite mostrar o que foi digitado', async () => {
-    const { user } = await renderizarApp('/', { logado: false })
-    await screen.findByRole('heading', { name: 'Acesso ao Sistema' })
+    const login = screen.getByLabelText('Login')
+    expect(login).toHaveAttribute('autocomplete', 'username')
+    expect(screen.getByLabelText('Senha')).toHaveAttribute('autocomplete', 'current-password')
+    expect(login).toHaveFocus()
 
     await user.click(screen.getByRole('button', { name: 'Entrar' }))
-    expect(await screen.findByText('Informe sua senha')).toBeInTheDocument()
+    expect(await screen.findByText('Informe seu login')).toBeInTheDocument()
+    expect(screen.getByText('Informe sua senha')).toBeInTheDocument()
 
     const senha = screen.getByLabelText('Senha')
     expect(senha).toHaveAttribute('type', 'password')
@@ -28,29 +31,46 @@ describe('Acesso só com senha', () => {
     expect(senha).toHaveAttribute('type', 'text')
   })
 
-  it('com senha exigida: recusa a errada e abre o Início com a certa', async () => {
-    const repos = criarReposDeTeste({ aceitarQualquerSenha: false })
-    const { user } = await renderizarApp('/', { logado: false, repos })
-
+  it('recusa login ou senha errados com a mensagem da API e entra com os certos', async () => {
+    const { user } = await renderizarApp('/', { logado: false })
     await screen.findByRole('heading', { name: 'Acesso ao Sistema' })
-    await user.type(screen.getByLabelText('Senha'), 'senha-errada')
-    await user.click(screen.getByRole('button', { name: 'Entrar' }))
-    expect(await screen.findByText('Senha incorreta.')).toBeInTheDocument()
+
+    await entrarPelaTela(user, LOGIN_ADMIN, 'senha-errada')
+    expect(await screen.findByText('Login ou senha incorretos.')).toBeInTheDocument()
+    // Só a senha é limpa; o login fica para a pessoa corrigir.
     expect(screen.getByLabelText('Senha')).toHaveValue('')
+    expect(screen.getByLabelText('Login')).toHaveValue(LOGIN_ADMIN)
 
     await user.type(screen.getByLabelText('Senha'), SENHA_EXEMPLO)
     await user.click(screen.getByRole('button', { name: 'Entrar' }))
     expect(await screen.findByRole('heading', { name: 'Olá!' })).toBeInTheDocument()
   })
 
+  it('não diferencia maiúsculas no login e a mensagem de login inexistente é a mesma da senha errada', async () => {
+    const { user } = await renderizarApp('/', { logado: false })
+    await entrarPelaTela(user, 'fantasma', SENHA_EXEMPLO)
+    expect(await screen.findByText('Login ou senha incorretos.')).toBeInTheDocument()
+
+    await user.clear(screen.getByLabelText('Login'))
+    await user.type(screen.getByLabelText('Login'), `  ${LOGIN_ADMIN.toUpperCase()}  `)
+    await user.type(screen.getByLabelText('Senha'), SENHA_EXEMPLO)
+    await user.click(screen.getByRole('button', { name: 'Entrar' }))
+    expect(await screen.findByRole('heading', { name: 'Olá!' })).toBeInTheDocument()
+  })
+
+  it('restaura a sessão ao abrir o app: quem já está logado vai direto ao Início, sem passar pelo login', async () => {
+    await renderizarApp('/login')
+    expect(await screen.findByRole('heading', { name: 'Olá!' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Acesso ao Sistema' })).not.toBeInTheDocument()
+  })
+
   it('"Alterar senha" no login leva ao formulário de troca depois de entrar', async () => {
-    const repos = criarReposDeTeste({ aceitarQualquerSenha: false })
+    const repos = criarReposDeTeste()
     const { user } = await renderizarApp('/login', { logado: false, repos })
 
     await user.click(await screen.findByRole('link', { name: 'Alterar senha' }))
-    expect(await screen.findByText(/Entre com a senha atual para abrir/)).toBeInTheDocument()
-    await user.type(screen.getByLabelText('Senha'), SENHA_EXEMPLO)
-    await user.click(screen.getByRole('button', { name: 'Entrar' }))
+    expect(await screen.findByText(/Entre com seu login e a senha atual para abrir/)).toBeInTheDocument()
+    await entrarPelaTela(user, LOGIN_ADMIN, SENHA_EXEMPLO)
 
     const painel = await screen.findByRole('region', { name: 'Alterar senha' })
     await user.type(within(painel).getByLabelText('Senha atual'), 'errada')
@@ -66,8 +86,8 @@ describe('Acesso só com senha', () => {
 
     // A nova senha passa a valer no mock.
     await repos.auth.logout()
-    await expect(repos.auth.login(SENHA_EXEMPLO)).rejects.toThrow('Senha incorreta.')
-    await expect(repos.auth.login('nova-senha-1')).resolves.toMatchObject({ id: 1 })
+    await expect(repos.auth.login(LOGIN_ADMIN, SENHA_EXEMPLO)).rejects.toThrow('Login ou senha incorretos.')
+    await expect(repos.auth.login(LOGIN_ADMIN, 'nova-senha-1')).resolves.toMatchObject({ id: 1 })
   })
 
   it('um 401 durante o uso volta ao login avisando que a sessão expirou', async () => {
@@ -82,6 +102,22 @@ describe('Acesso só com senha', () => {
 
     expect(await screen.findByText('Sua sessão expirou. Entre novamente para continuar.')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Acesso ao Sistema' })).toBeInTheDocument()
+  })
+
+  it('se o servidor não responde ao conferir a sessão, mostra o erro e deixa tentar de novo', async () => {
+    const repos = criarReposDeTeste()
+    const original = repos.auth.obterSessao
+    let falhar = true
+    repos.auth.obterSessao = async () => {
+      if (falhar) throw new ErroInesperado('Sem conexão com o servidor.')
+      return original()
+    }
+    const { user } = await renderizarApp('/', { repos })
+
+    expect(await screen.findByText('Sem conexão com o servidor.')).toBeInTheDocument()
+    falhar = false
+    await user.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    expect(await screen.findByRole('heading', { name: 'Olá!' })).toBeInTheDocument()
   })
 })
 

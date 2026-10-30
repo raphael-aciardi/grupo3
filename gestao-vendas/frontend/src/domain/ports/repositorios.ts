@@ -2,9 +2,12 @@ import type {
   AlteracaoStatusComissao,
   Comissao,
   DadosProduto,
+  DadosUsuario,
   DadosVenda,
+  FiltroUsuarios,
   FiltroVendas,
   Id,
+  NovoUsuario,
   Periodo,
   Preferencias,
   Produto,
@@ -19,16 +22,30 @@ import type {
  * Todas rejeitam com os erros de domain/errors.ts, nunca com status HTTP.
  */
 export interface AuthRepository {
-  /** Acesso só com senha (usuário único). */
-  login(senha: string): Promise<Usuario>
+  /** Acesso com login e senha; login ou senha errados rejeitam com CredenciaisInvalidasError. */
+  login(login: string, senha: string): Promise<Usuario>
   logout(): Promise<void>
+  /** GET /usuario: usuário da sessão atual (restaura o estado ao abrir o app); sem sessão, NaoAutenticadoError. */
+  obterSessao(): Promise<Usuario>
+  /** Também libera a senha provisória (deveTrocarSenha passa a false). */
   alterarSenha(senhaAtual: string, novaSenha: string): Promise<void>
   /** Atualiza o nome exibido do usuário. */
   atualizarPerfil(nome: string): Promise<Usuario>
-  /** Usuário da sessão lembrado localmente (a API não tem um GET de sessão). */
-  usuarioDaSessao(): Usuario | null
-  /** Esquece o usuário lembrado (após 401). */
+  /** Esquece o que estiver guardado da sessão neste navegador (após 401). */
   esquecerSessao(): void
+}
+
+/** Gestão de usuários: só o admin (para o vendedor, a API responde 403). */
+export interface UsuarioRepository {
+  listar(filtro?: FiltroUsuarios): Promise<Usuario[]>
+  /** Cria com senha provisória (o usuário troca no primeiro acesso). */
+  criar(dados: NovoUsuario): Promise<Usuario>
+  /** `ativo` false desativa e true reativa; sem ele, mantém. */
+  atualizar(id: Id, dados: DadosUsuario & { ativo?: boolean }): Promise<Usuario>
+  /** DELETE /usuarios/{id}: desativa (não apaga) e encerra as sessões dele. */
+  desativar(id: Id): Promise<void>
+  /** Define uma senha provisória e encerra as sessões do usuário. */
+  redefinirSenha(id: Id, novaSenha: string): Promise<void>
 }
 
 export interface ProdutoRepository {
@@ -63,6 +80,7 @@ export interface PreferenciasRepository {
 
 export interface Repositorios {
   auth: AuthRepository
+  usuarios: UsuarioRepository
   produtos: ProdutoRepository
   vendas: VendaRepository
   comissoes: ComissaoRepository

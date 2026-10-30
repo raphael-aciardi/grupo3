@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import type { VendaDetalhada } from '@/domain'
+import { useAuth } from '@/application'
+import { ehAdmin, type VendaDetalhada } from '@/domain'
 import { StatusComissaoBadge } from '@/presentation/components/StatusComissaoBadge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/presentation/components/ui/table'
 import { formatarData, formatarMoeda } from '@/presentation/lib/format'
@@ -24,10 +25,13 @@ function useDestinoDetalhe() {
 
 /**
  * Tabela do protótipo (Data, Produto, Fornecedor, Valor da venda, Comissão, Status).
+ * O administrador ganha a coluna Vendedor (dono da venda).
  * No celular vira uma lista de cartões. Cada linha abre os detalhes da comissão.
  */
 export function TabelaVendas({ vendas, legenda }: TabelaVendasProps) {
   const { state, abrir } = useDestinoDetalhe()
+  const { usuario } = useAuth()
+  const mostrarVendedor = ehAdmin(usuario)
 
   return (
     <>
@@ -38,6 +42,7 @@ export function TabelaVendas({ vendas, legenda }: TabelaVendasProps) {
             <TableRow className="hover:bg-transparent">
               <TableHead scope="col">Data</TableHead>
               <TableHead scope="col">Produto</TableHead>
+              {mostrarVendedor ? <TableHead scope="col">Vendedor</TableHead> : null}
               <TableHead scope="col">Fornecedor</TableHead>
               <TableHead scope="col">Valor da venda</TableHead>
               <TableHead scope="col">Comissão</TableHead>
@@ -59,6 +64,7 @@ export function TabelaVendas({ vendas, legenda }: TabelaVendasProps) {
                     {v.produtoNome}
                   </Link>
                 </TableCell>
+                {mostrarVendedor ? <TableCell className="max-w-40 truncate">{v.dono.nome}</TableCell> : null}
                 <TableCell className="text-muted-foreground">{v.produtoFornecedor || '—'}</TableCell>
                 <TableCell className="tabular-nums">{formatarMoeda(v.valorTotal)}</TableCell>
                 <TableCell className="tabular-nums">{formatarMoeda(v.comissao.valor)}</TableCell>
@@ -86,6 +92,7 @@ export function TabelaVendas({ vendas, legenda }: TabelaVendasProps) {
                 </div>
                 <p className="mt-0.5 truncate text-sm text-muted-foreground">
                   {formatarData(v.dataVenda)} · {v.produtoFornecedor || '—'}
+                  {mostrarVendedor ? ` · Vendedor: ${v.dono.nome}` : ''}
                 </p>
                 <p className="mt-1 text-sm tabular-nums">
                   {formatarMoeda(v.valorTotal)}{' '}

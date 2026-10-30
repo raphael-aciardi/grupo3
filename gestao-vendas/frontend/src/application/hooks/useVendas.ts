@@ -48,10 +48,10 @@ export function useVenda(id: Id) {
 
 export function useHistorico(filtro: FiltroVendas) {
   const repos = useRepositorios()
-  const { de, ate, produto, fornecedor, status } = filtro
+  const { de, ate, produto, fornecedor, status, usuario } = filtro
   const carregar = useCallback(
-    () => consultarHistorico(repos, { de, ate, produto, fornecedor, status }),
-    [repos, de, ate, produto, fornecedor, status],
+    () => consultarHistorico(repos, { de, ate, produto, fornecedor, status, usuario }),
+    [repos, de, ate, produto, fornecedor, status, usuario],
   )
   return useRecurso(carregar)
 }
@@ -64,8 +64,8 @@ export function useUltimasVendas(limite = 5) {
 
 export function useResumo(periodo: Periodo) {
   const repos = useRepositorios()
-  const { de, ate } = periodo
-  const carregar = useCallback(() => obterResumo(repos, { de, ate }), [repos, de, ate])
+  const { de, ate, usuario } = periodo
+  const carregar = useCallback(() => obterResumo(repos, { de, ate, usuario }), [repos, de, ate, usuario])
   return useRecurso(carregar)
 }
 

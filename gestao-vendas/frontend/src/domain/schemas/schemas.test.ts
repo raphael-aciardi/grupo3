@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { parseDecimalBR } from '../shared/decimal'
 import { criarProdutoSchema } from './produto.schema'
-import { alterarSenhaSchema, loginSchema, perfilSchema } from './auth.schema'
+import {
+  alterarSenhaSchema,
+  editarUsuarioSchema,
+  loginSchema,
+  novoUsuarioSchema,
+  perfilSchema,
+  redefinirSenhaSchema,
+} from './auth.schema'
 import { vendaSchema } from './venda.schema'
 
 function arquivo(nome: string, tipo: string, bytes: number): File {
@@ -179,10 +186,15 @@ describe('esquema de venda (Registrar Venda)', () => {
 })
 
 describe('esquemas de acesso e perfil', () => {
-  it('login só com senha', () => {
-    expect(loginSchema.safeParse({ senha: 'abc' }).success).toBe(true)
-    expect(erros(loginSchema.safeParse({ senha: '' }))).toEqual({ senha: 'Informe sua senha' })
-    expect(loginSchema.safeParse({ senha: 'abc' }).data).toEqual({ senha: 'abc' })
+  it('login exige login e senha', () => {
+    expect(loginSchema.safeParse({ login: 'ana', senha: 'abc' }).success).toBe(true)
+    expect(erros(loginSchema.safeParse({ login: '', senha: '' }))).toEqual({
+      login: 'Informe seu login',
+      senha: 'Informe sua senha',
+    })
+    expect(erros(loginSchema.safeParse({ login: '   ', senha: 'abc' }))).toEqual({ login: 'Informe seu login' })
+    // O formato do login não é conferido na entrada, para não dar pistas de como são os logins.
+    expect(loginSchema.safeParse({ login: ' Ana ', senha: 'abc' }).data).toEqual({ login: 'Ana', senha: 'abc' })
   })
 
   it('alterar senha: confirmação igual e diferente da atual', () => {
@@ -194,6 +206,47 @@ describe('esquemas de acesso e perfil', () => {
     ).toEqual({ novaSenha: 'A nova senha deve ser diferente da atual' })
     expect(erros(alterarSenhaSchema.safeParse({ senhaAtual: 'a', novaSenha: 'abc', confirmacao: 'abc' }))).toEqual({
       novaSenha: 'A nova senha deve ter pelo menos 6 caracteres',
+    })
+  })
+
+  it('novo usuário: normaliza o login e confere nome, login, papel e senha provisória', () => {
+    const valido = { nome: ' Ana Souza ', login: '  Ana.Souza ', papel: 'VENDEDOR', senha: '123456' }
+    expect(novoUsuarioSchema.safeParse(valido).data).toEqual({
+      nome: 'Ana Souza',
+      login: 'ana.souza',
+      papel: 'VENDEDOR',
+      senha: '123456',
+    })
+    expect(
+      erros(novoUsuarioSchema.safeParse({ nome: 'A', login: 'an', papel: 'GERENTE', senha: '123' })),
+    ).toEqual({
+      nome: 'Informe o nome (pelo menos 2 letras)',
+      login: 'Use de 3 a 40 caracteres: letras sem acento, números, ponto, hífen ou sublinhado',
+      papel: 'Escolha o papel',
+      senha: 'A senha deve ter pelo menos 6 caracteres',
+    })
+    expect(erros(novoUsuarioSchema.safeParse({ ...valido, login: 'josé' })).login).toMatch(/sem acento/)
+    expect(erros(novoUsuarioSchema.safeParse({ ...valido, login: 'com espaço' })).login).toMatch(/sem acento/)
+    expect(erros(novoUsuarioSchema.safeParse({ ...valido, login: 'a'.repeat(41) })).login).toMatch(/3 a 40/)
+    expect(erros(novoUsuarioSchema.safeParse({ ...valido, senha: 'x'.repeat(73) })).senha).toBe('Use no máximo 72 caracteres')
+    expect(erros(novoUsuarioSchema.safeParse({ ...valido, nome: 'n'.repeat(81) })).nome).toBe('Use no máximo 80 caracteres')
+  })
+
+  it('editar usuário não pede senha', () => {
+    expect(editarUsuarioSchema.safeParse({ nome: 'Ana', login: 'ANA', papel: 'ADMIN' }).data).toEqual({
+      nome: 'Ana',
+      login: 'ana',
+      papel: 'ADMIN',
+    })
+  })
+
+  it('redefinir senha: mínimo de 6 caracteres e confirmação igual', () => {
+    expect(redefinirSenhaSchema.safeParse({ novaSenha: 'abcdef', confirmacao: 'abcdef' }).success).toBe(true)
+    expect(erros(redefinirSenhaSchema.safeParse({ novaSenha: 'abc', confirmacao: 'abc' }))).toEqual({
+      novaSenha: 'A senha deve ter pelo menos 6 caracteres',
+    })
+    expect(erros(redefinirSenhaSchema.safeParse({ novaSenha: 'abcdef', confirmacao: 'abcdeg' }))).toEqual({
+      confirmacao: 'As senhas não conferem',
     })
   })
 

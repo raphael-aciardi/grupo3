@@ -2,8 +2,8 @@ import { ArrowLeft, CheckCircle2, Pencil, Trash2, Undo2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { useExcluirVenda, useMarcarComissao, useProdutos, useVenda } from '@/application'
-import { mensagemDoErro, type VendaDetalhada } from '@/domain'
+import { useAuth, useExcluirVenda, useMarcarComissao, useProdutos, useVenda } from '@/application'
+import { ehAdmin, mensagemDoErro, podeAlterar, type VendaDetalhada } from '@/domain'
 import { ConfirmarAcaoDialog } from '@/presentation/components/ConfirmarAcaoDialog'
 import { EstadoErro, ListaCarregando } from '@/presentation/components/EstadosDaTela'
 import { StatusComissaoBadge } from '@/presentation/components/StatusComissaoBadge'
@@ -18,6 +18,7 @@ export function ComissaoDetalhePage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
+  const { usuario } = useAuth()
   const venda = useVenda(Number(id))
   const produtos = useProdutos()
   const { marcarRecebida, marcarPendente } = useMarcarComissao()
@@ -28,6 +29,8 @@ export function ComissaoDetalhePage() {
   const destino = voltarPara(location.state, '/comissoes')
 
   const v = venda.dados
+  // O admin vê as vendas de todos, mas só o dono altera a venda e a comissão (a API responde 403).
+  const podeEditar = v ? podeAlterar(usuario, v.dono) : false
   const produto = produtos.dados?.find((p) => p.id === v?.produtoId)
   const foto = v?.fotoUrl ?? produto?.fotoUrl
 
@@ -70,6 +73,7 @@ export function ComissaoDetalhePage() {
               <div>
                 <h2 className="text-lg font-semibold">{v.produtoNome}</h2>
                 <dl className="mt-2 space-y-1 text-sm">
+                  {ehAdmin(usuario) ? <Linha rotulo="Vendedor">{v.dono.nome}</Linha> : null}
                   <Linha rotulo="Fornecedor">{v.produtoFornecedor || '—'}</Linha>
                   <Linha rotulo="Categoria">{v.produtoCategoria || '—'}</Linha>
                   <Linha rotulo="Data da venda">{formatarData(v.dataVenda)}</Linha>
@@ -107,7 +111,11 @@ export function ComissaoDetalhePage() {
               <p className="text-sm whitespace-pre-line">{v.observacao || 'Nenhuma observação.'}</p>
             </div>
             <div className="pt-1">
-              {v.comissao.status === 'PENDENTE' ? (
+              {!podeEditar ? (
+                <p className="text-sm text-muted-foreground">
+                  Somente {v.dono.nome} pode alterar esta venda e a comissão.
+                </p>
+              ) : v.comissao.status === 'PENDENTE' ? (
                 <Button className="w-full sm:w-auto" onClick={() => setReceberAberto(true)}>
                   <CheckCircle2 aria-hidden="true" />
                   Marcar como recebida
@@ -128,7 +136,7 @@ export function ComissaoDetalhePage() {
           <ArrowLeft aria-hidden="true" />
           Voltar
         </Button>
-        {v ? (
+        {v && podeEditar ? (
           <div className="flex flex-col gap-2 sm:flex-row">
             <Button
               variant="outline"

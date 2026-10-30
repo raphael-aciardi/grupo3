@@ -2,6 +2,7 @@ import { ChevronDown, Ellipsis, KeyRound, LogOut, Menu, UserRound } from 'lucide
 import { useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth, useLogout } from '@/application'
+import { ROTULO_PAPEL } from '@/domain'
 import { Button } from '@/presentation/components/ui/button'
 import {
   DropdownMenu,
@@ -69,7 +70,7 @@ export function AppLayout() {
         {/* Barra superior (desktop) */}
         <header className="sticky top-0 z-30 hidden h-16 items-center justify-between border-b bg-card px-8 lg:flex">
           <p className="text-sm font-semibold">{NOME_SISTEMA}</p>
-          <MenuUsuario nome={usuario?.nome} onSair={() => void encerrar()} />
+          <MenuUsuario nome={usuario?.nome} papel={usuario ? ROTULO_PAPEL[usuario.papel] : undefined} onSair={() => void encerrar()} />
         </header>
 
         {/* Cabeçalho (celular/tablet) */}
@@ -149,7 +150,7 @@ export function AppLayout() {
               {NOME_SISTEMA}
             </SheetTitle>
             <SheetDescription className="text-sidebar-foreground/80">
-              {usuario?.nome ? `Conectado como ${usuario.nome}` : 'Menu'}
+              {usuario?.nome ? `Conectado como ${usuario.nome} (${ROTULO_PAPEL[usuario.papel]})` : 'Menu'}
             </SheetDescription>
           </SheetHeader>
           <nav ref={navMenuRef} aria-label="Menu completo" className="flex-1 overflow-y-auto px-3 py-3">
@@ -223,7 +224,7 @@ function ItemInferior({ item, ativo }: { item: ItemNavegacao; ativo: boolean }) 
   )
 }
 
-function MenuUsuario({ nome, onSair }: { nome?: string; onSair: () => void }) {
+function MenuUsuario({ nome, papel, onSair }: { nome?: string; papel?: string; onSair: () => void }) {
   const navigate = useNavigate()
   return (
     <DropdownMenu modal={false}>
@@ -237,7 +238,10 @@ function MenuUsuario({ nome, onSair }: { nome?: string; onSair: () => void }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuLabel className="truncate">{nome ?? 'Usuário'}</DropdownMenuLabel>
+        <DropdownMenuLabel className="truncate">
+          {nome ?? 'Usuário'}
+          {papel ? <span className="block text-xs font-normal text-muted-foreground">{papel}</span> : null}
+        </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => navigate('/configuracoes/perfil')}>
           <UserRound aria-hidden="true" />

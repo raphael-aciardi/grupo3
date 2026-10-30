@@ -15,6 +15,7 @@ function vendaDetalhada(dados: DadosVenda, status: Comissao['status'] = 'PENDENT
     produtoCategoria: 'Informática',
     produtoFornecedor: 'Dell',
     comissao: { id: 20, vendaId: 10, percentual: 5, valor: 125, status },
+    dono: { id: 1, nome: 'Bruno Moreira' },
   }
 }
 

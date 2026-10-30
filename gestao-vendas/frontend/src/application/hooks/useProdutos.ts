@@ -1,14 +1,23 @@
 import { useCallback } from 'react'
 import type { Id, ProdutoFormDados } from '@/domain'
+import { useAuth } from '../auth/authContext'
 import { useRepositorios } from '../di/repositoriosContext'
 import { desativarProduto, listarProdutos, obterProduto, salvarProduto } from '../use-cases/produtos'
 import { useAcao } from './useAcao'
 import { useRecurso } from './useRecurso'
 
-export function useProdutos(opcoes: { somenteAtivos?: boolean } = {}) {
+export interface OpcoesUseProdutos {
+  somenteAtivos?: boolean
+  /** Só os produtos do usuário logado (o admin recebe os de todos por padrão). */
+  somenteMeus?: boolean
+}
+
+export function useProdutos(opcoes: OpcoesUseProdutos = {}) {
   const repos = useRepositorios()
+  const { usuario } = useAuth()
   const somenteAtivos = opcoes.somenteAtivos ?? false
-  const carregar = useCallback(() => listarProdutos(repos, { somenteAtivos }), [repos, somenteAtivos])
+  const donoId = opcoes.somenteMeus ? usuario?.id : undefined
+  const carregar = useCallback(() => listarProdutos(repos, { somenteAtivos, donoId }), [repos, somenteAtivos, donoId])
   return useRecurso(carregar)
 }
 

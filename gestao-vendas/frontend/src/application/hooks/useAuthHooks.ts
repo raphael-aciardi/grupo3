@@ -4,15 +4,15 @@ import { useAuth } from '../auth/authContext'
 import { useRepositorios } from '../di/repositoriosContext'
 import { useAcao } from './useAcao'
 
-/** Login só com senha: o formulário trata CredenciaisInvalidasError e ValidacaoError. */
+/** Login e senha: o formulário trata CredenciaisInvalidasError e ValidacaoError. */
 export function useLogin() {
   const { entrar } = useAuth()
   const [executando, setExecutando] = useState(false)
   const executar = useCallback(
-    async (senha: string) => {
+    async (login: string, senha: string) => {
       setExecutando(true)
       try {
-        return await entrar(senha)
+        return await entrar(login, senha)
       } finally {
         setExecutando(false)
       }
@@ -27,11 +27,16 @@ export function useLogout() {
   return sair
 }
 
+/** Troca a senha; se era provisória, libera o resto do app. */
 export function useAlterarSenha() {
   const repos = useRepositorios()
+  const { senhaTrocada } = useAuth()
   const operacao = useCallback(
-    (senhaAtual: string, novaSenha: string) => repos.auth.alterarSenha(senhaAtual, novaSenha),
-    [repos],
+    async (senhaAtual: string, novaSenha: string) => {
+      await repos.auth.alterarSenha(senhaAtual, novaSenha)
+      senhaTrocada()
+    },
+    [repos, senhaTrocada],
   )
   const { executar, executando } = useAcao(operacao)
   return { alterarSenha: executar, executando }

@@ -4,6 +4,7 @@ import {
   paraISO,
   somarDias,
   type Comissao,
+  type Dono,
   type Produto,
   type Usuario,
   type Venda,
@@ -12,7 +13,34 @@ import {
 /** Senha de exemplo do modo mock (não existe no back-end real). */
 export const SENHA_EXEMPLO = '123456'
 
-export const USUARIO_EXEMPLO: Usuario = { id: 1, nome: 'Bruno Moreira' }
+/** Administrador de exemplo, dono dos dados do protótipo (como o usuário que a migração promove). */
+export const USUARIO_EXEMPLO: Usuario = {
+  id: 1,
+  nome: 'Bruno Moreira',
+  login: 'admin',
+  papel: 'ADMIN',
+  ativo: true,
+  deveTrocarSenha: false,
+  criadoEm: '2025-04-01T12:00:00.000Z',
+}
+
+/** Vendedora de exemplo, com os próprios produtos e vendas (para ver o isolamento). */
+export const VENDEDORA_EXEMPLO: Usuario = {
+  id: 2,
+  nome: 'Ana Souza',
+  login: 'ana',
+  papel: 'VENDEDOR',
+  ativo: true,
+  deveTrocarSenha: false,
+  criadoEm: '2026-01-10T12:00:00.000Z',
+}
+
+/** Usuário do mock: o perfil mais a senha (que nunca sai nas respostas). */
+export interface UsuarioMock extends Usuario {
+  senha: string
+}
+
+const donoDe = (u: Usuario): Dono => ({ id: u.id, nome: u.nome })
 
 function svgParaDataUrl(conteudo: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#f1f5f9"/>${conteudo}</svg>`
@@ -86,9 +114,11 @@ function produto(
   fornecedor: string,
   preco: number,
   percentualComissao: number,
-  ilustracao: keyof typeof ILUSTRACOES,
+  ilustracao: keyof typeof ILUSTRACOES | null,
   descricao?: string,
+  dono: Usuario = USUARIO_EXEMPLO,
 ): Produto {
+  const [fundo, frente] = corDaFoto(id - 1)
   return {
     id,
     nome,
@@ -98,7 +128,8 @@ function produto(
     preco,
     percentualComissao,
     ativo: true,
-    fotoUrl: svgParaDataUrl(ILUSTRACOES[ilustracao] ?? ''),
+    fotoUrl: ilustracao ? svgParaDataUrl(ILUSTRACOES[ilustracao] ?? '') : fotoPlaceholder(nome, fundo, frente),
+    dono: donoDe(dono),
   }
 }
 
@@ -167,17 +198,40 @@ function sementesMensais(hoje: Date, produtos: Produto[]): VendaSemente[] {
   return sementes
 }
 
+/** Produtos e vendas recentes da vendedora de exemplo. */
+function dadosDaVendedora(hoje: Date): { produtos: Produto[]; sementes: VendaSemente[] } {
+  const ana = VENDEDORA_EXEMPLO
+  const produtos = [
+    produto(6, 'Webcam Full HD', 'Informática', 'Logitech', 350, 6, null, undefined, ana),
+    produto(7, 'Headphone Bluetooth', 'Áudio', 'JBL', 450, 6, null, undefined, ana),
+  ]
+  const hojeIso = paraISO(hoje)
+  const sementes: VendaSemente[] = [
+    { data: somarDias(hojeIso, -45), produtoId: 6, valor: 350, recebidaEm: somarDias(hojeIso, -35) },
+    { data: somarDias(hojeIso, -20), produtoId: 7, valor: 450 },
+    { data: somarDias(hojeIso, -6), produtoId: 6, valor: 340 },
+  ]
+  return { produtos, sementes }
+}
+
 export interface BaseExemplo {
-  usuario: Usuario
-  senha: string
+  usuarios: UsuarioMock[]
   produtos: Produto[]
   vendas: Venda[]
   comissoes: Comissao[]
 }
 
-export function baseExemplo(hoje: Date = new Date()): BaseExemplo {
-  const produtos = produtosExemplo()
-  const sementes = [...ABRIL_2025, ...sementesMensais(hoje, produtos)].sort((a, b) => a.data.localeCompare(b.data))
+export interface OpcoesBaseExemplo {
+  /** Inclui produtos e vendas da vendedora de exemplo (padrão: true). Sem eles, ela existe mas não tem dados. */
+  dadosDaVendedora?: boolean
+}
+
+export function baseExemplo(hoje: Date = new Date(), opcoes: OpcoesBaseExemplo = {}): BaseExemplo {
+  const daVendedora = (opcoes.dadosDaVendedora ?? true) ? dadosDaVendedora(hoje) : { produtos: [], sementes: [] }
+  const produtos = [...produtosExemplo(), ...daVendedora.produtos]
+  const sementes = [...ABRIL_2025, ...sementesMensais(hoje, produtos), ...daVendedora.sementes].sort((a, b) =>
+    a.data.localeCompare(b.data),
+  )
   const vendas: Venda[] = []
   const comissoes: Comissao[] = []
 
@@ -204,5 +258,9 @@ export function baseExemplo(hoje: Date = new Date()): BaseExemplo {
     })
   })
 
-  return { usuario: USUARIO_EXEMPLO, senha: SENHA_EXEMPLO, produtos, vendas, comissoes }
+  const usuarios: UsuarioMock[] = [
+    { ...USUARIO_EXEMPLO, senha: SENHA_EXEMPLO },
+    { ...VENDEDORA_EXEMPLO, senha: SENHA_EXEMPLO },
+  ]
+  return { usuarios, produtos, vendas, comissoes }
 }

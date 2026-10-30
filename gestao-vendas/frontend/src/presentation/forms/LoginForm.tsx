@@ -11,29 +11,30 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { Input } from '@/presentation/components/ui/input'
 import { aplicarErrosDoServidor } from '@/presentation/lib/errosDoServidor'
 
-/** Acesso só com senha (usuário único), com mostrar/ocultar. */
+/** Acesso com login e senha (o gerenciador de senhas do navegador reconhece os dois campos). */
 export function LoginForm({ onEntrou }: { onEntrou: () => void }) {
   const { entrar, executando } = useLogin()
   const [erroGeral, setErroGeral] = useState<string | null>(null)
   const [mostrarSenha, setMostrarSenha] = useState(false)
   const form = useForm<LoginDados>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { senha: '' },
+    defaultValues: { login: '', senha: '' },
   })
 
   async function enviar(dados: LoginDados) {
     setErroGeral(null)
     try {
-      await entrar(dados.senha)
+      await entrar(dados.login, dados.senha)
       onEntrou()
     } catch (erro) {
       if (erro instanceof CredenciaisInvalidasError) {
+        // A API não diz qual dos dois está errado; o login fica e só a senha é limpa.
         setErroGeral(erro.message)
         form.setValue('senha', '')
         form.setFocus('senha')
         return
       }
-      setErroGeral(aplicarErrosDoServidor(erro, form.setError, ['senha']))
+      setErroGeral(aplicarErrosDoServidor(erro, form.setError, ['login', 'senha']))
     }
   }
 
@@ -49,6 +50,29 @@ export function LoginForm({ onEntrou }: { onEntrou: () => void }) {
 
         <FormField
           control={form.control}
+          name="login"
+          render={({ field }) => (
+            <FormItem className="text-left">
+              <FormLabel>Login</FormLabel>
+              <FormControl>
+                <Input
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder="Digite seu login"
+                  autoFocus
+                  className="h-10"
+                  {...field}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
           name="senha"
           render={({ field }) => (
             <FormItem className="text-left">
@@ -59,7 +83,6 @@ export function LoginForm({ onEntrou }: { onEntrou: () => void }) {
                     type={mostrarSenha ? 'text' : 'password'}
                     autoComplete="current-password"
                     placeholder="Digite sua senha"
-                    autoFocus
                     className="h-10 pr-11"
                     {...field}
                   />

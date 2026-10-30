@@ -17,7 +17,9 @@ export function ComissoesPage() {
   const produtos = useProdutos()
   const totais = historico.dados?.totais
   const paginaAtual = paginar(historico.dados?.vendas ?? [], pagina)
-  const temFiltro = Boolean(filtro.de || filtro.ate || filtro.produto !== undefined || filtro.fornecedor)
+  const temFiltro = Boolean(
+    filtro.de || filtro.ate || filtro.produto !== undefined || filtro.fornecedor || filtro.usuario !== undefined,
+  )
 
   return (
     <div className="space-y-4">
@@ -54,7 +56,7 @@ export function ComissoesPage() {
               <EstadoVazio
                 icone={FilterX}
                 titulo="Nenhuma comissão com esses filtros"
-                descricao="Tente outro período, produto ou fornecedor."
+                descricao="Tente outro período, produto, fornecedor ou vendedor."
                 acao={
                   <Button variant="outline" onClick={() => aplicar({})}>
                     Limpar filtros

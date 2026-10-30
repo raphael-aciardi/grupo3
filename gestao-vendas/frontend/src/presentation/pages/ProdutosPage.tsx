@@ -2,8 +2,17 @@ import { Package, Pencil, Plus, Search, SearchX, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
-import { useDesativarProduto, useProdutos } from '@/application'
-import { categoriasDe, filtrarProdutos, fornecedoresDe, mensagemDoErro, paginar, type Produto } from '@/domain'
+import { useAuth, useDesativarProduto, useProdutos } from '@/application'
+import {
+  categoriasDe,
+  ehAdmin,
+  filtrarProdutos,
+  fornecedoresDe,
+  mensagemDoErro,
+  paginar,
+  podeAlterar,
+  type Produto,
+} from '@/domain'
 import { ConfirmarAcaoDialog } from '@/presentation/components/ConfirmarAcaoDialog'
 import { EstadoErro, EstadoVazio } from '@/presentation/components/EstadosDaTela'
 import { Paginacao } from '@/presentation/components/Paginacao'
@@ -221,6 +230,11 @@ interface ListaProps {
 }
 
 function Acoes({ produto, onExcluir }: { produto: Produto; onExcluir: (p: Produto) => void }) {
+  const { usuario } = useAuth()
+  // O admin vê os produtos de todos, mas só altera os próprios (a API responderia 403).
+  if (!podeAlterar(usuario, produto.dono)) {
+    return <p className="text-right text-xs text-muted-foreground">Somente leitura</p>
+  }
   return (
     <div className="flex items-center justify-end gap-2">
       <Button asChild variant="outline" size="icon-sm" className="text-primary">
@@ -253,6 +267,8 @@ function Miniatura({ produto }: { produto: Produto }) {
 }
 
 function TabelaProdutos({ produtos, onExcluir }: ListaProps) {
+  const { usuario } = useAuth()
+  const mostrarVendedor = ehAdmin(usuario)
   return (
     <div className="hidden md:block">
       <Table>
@@ -265,6 +281,7 @@ function TabelaProdutos({ produtos, onExcluir }: ListaProps) {
             <TableHead scope="col">Nome</TableHead>
             <TableHead scope="col">Categoria</TableHead>
             <TableHead scope="col">Fornecedor</TableHead>
+            {mostrarVendedor ? <TableHead scope="col">Vendedor</TableHead> : null}
             <TableHead scope="col">Comissão (%)</TableHead>
             <TableHead scope="col" className="text-right">
               Ações
@@ -280,6 +297,7 @@ function TabelaProdutos({ produtos, onExcluir }: ListaProps) {
               <TableCell className="max-w-64 truncate font-medium">{p.nome}</TableCell>
               <TableCell className="text-muted-foreground">{p.categoria}</TableCell>
               <TableCell className="text-muted-foreground">{p.fornecedor}</TableCell>
+              {mostrarVendedor ? <TableCell className="max-w-40 truncate">{p.dono.nome}</TableCell> : null}
               <TableCell className="tabular-nums">{formatarPercentual(p.percentualComissao)}</TableCell>
               <TableCell>
                 <Acoes produto={p} onExcluir={onExcluir} />
@@ -293,6 +311,8 @@ function TabelaProdutos({ produtos, onExcluir }: ListaProps) {
 }
 
 function ListaProdutos({ produtos, onExcluir }: ListaProps) {
+  const { usuario } = useAuth()
+  const mostrarVendedor = ehAdmin(usuario)
   return (
     <ul className="divide-y border-t md:hidden" aria-label="Produtos e materiais cadastrados">
       {produtos.map((p) => (
@@ -302,6 +322,7 @@ function ListaProdutos({ produtos, onExcluir }: ListaProps) {
             <p className="truncate font-medium">{p.nome}</p>
             <p className="truncate text-sm text-muted-foreground">
               {p.categoria} · {p.fornecedor} · {formatarPercentual(p.percentualComissao)}
+              {mostrarVendedor ? ` · Vendedor: ${p.dono.nome}` : ''}
             </p>
           </div>
           <Acoes produto={p} onExcluir={onExcluir} />

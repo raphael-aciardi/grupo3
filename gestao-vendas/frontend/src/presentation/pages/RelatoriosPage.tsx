@@ -1,7 +1,8 @@
 import { Building2, Download, FileSpreadsheet, FileX, HandCoins, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { useHistorico, useProdutos, type Historico } from '@/application'
+import { useAuth, useHistorico, useProdutos, type Historico } from '@/application'
 import {
+  ehAdmin,
   gerarCsv,
   hojeISO,
   paginar,
@@ -134,9 +135,12 @@ export function RelatoriosPage() {
 }
 
 function Relatorio({ tipo, filtro }: { tipo: TipoRelatorio; filtro: FiltroVendas }) {
+  const { usuario } = useAuth()
   const historico = useHistorico(filtro)
   const titulo = TIPOS.find((t) => t.tipo === tipo)?.titulo ?? 'Relatório'
   const periodo = formatarPeriodo(filtro.de, filtro.ate) ?? 'Todo o período'
+  // Com um vendedor escolhido, o cabeçalho diz de quem são os números (o nome vem das vendas).
+  const vendedor = filtro.usuario !== undefined ? historico.dados?.vendas[0]?.dono.nome : undefined
 
   return (
     <Card role="region" className="gap-0 py-0" aria-labelledby="relatorio-titulo">
@@ -148,10 +152,11 @@ function Relatorio({ tipo, filtro }: { tipo: TipoRelatorio; filtro: FiltroVendas
           <p className="text-sm text-muted-foreground">
             {periodo}
             {filtro.status ? ` · ${ROTULO_STATUS[filtro.status]}` : ''}
+            {vendedor ? ` · Vendedor: ${vendedor}` : ''}
           </p>
         </div>
         {historico.status === 'sucesso' && historico.dados.vendas.length > 0 ? (
-          <Button variant="outline" onClick={() => baixarCsv(tipo, historico.dados)}>
+          <Button variant="outline" onClick={() => baixarCsv(tipo, historico.dados, ehAdmin(usuario))}>
             <Download aria-hidden="true" />
             Baixar CSV
           </Button>
@@ -180,6 +185,8 @@ function Relatorio({ tipo, filtro }: { tipo: TipoRelatorio; filtro: FiltroVendas
 
 function TabelaPaginada({ vendas, tipo, rodape }: { vendas: VendaDetalhada[]; tipo: TipoRelatorio; rodape: ReactNode }) {
   const [pagina, setPagina] = useState(1)
+  const { usuario } = useAuth()
+  const mostrarVendedor = ehAdmin(usuario)
   const atual = paginar(vendas, pagina)
   const comissoes = tipo === 'comissoes'
   return (
@@ -190,6 +197,7 @@ function TabelaPaginada({ vendas, tipo, rodape }: { vendas: VendaDetalhada[]; ti
           <TableRow className="hover:bg-transparent">
             <TableHead scope="col">Data</TableHead>
             <TableHead scope="col">Produto</TableHead>
+            {mostrarVendedor ? <TableHead scope="col">Vendedor</TableHead> : null}
             <TableHead scope="col">Fornecedor</TableHead>
             {comissoes ? null : <TableHead scope="col">Categoria</TableHead>}
             <TableHead scope="col" className="text-right">
@@ -214,6 +222,7 @@ function TabelaPaginada({ vendas, tipo, rodape }: { vendas: VendaDetalhada[]; ti
             <TableRow key={v.id}>
               <TableCell className="tabular-nums">{formatarData(v.dataVenda)}</TableCell>
               <TableCell className="font-medium">{v.produtoNome}</TableCell>
+              {mostrarVendedor ? <TableCell>{v.dono.nome}</TableCell> : null}
               <TableCell>{v.produtoFornecedor || '—'}</TableCell>
               {comissoes ? null : <TableCell>{v.produtoCategoria || '—'}</TableCell>}
               <TableCell className="text-right tabular-nums">{formatarMoeda(v.valorTotal)}</TableCell>
@@ -325,7 +334,7 @@ function TabelaFornecedores({ dados }: { dados: Historico }) {
   )
 }
 
-function baixarCsv(tipo: TipoRelatorio, dados: Historico) {
+function baixarCsv(tipo: TipoRelatorio, dados: Historico, comVendedor: boolean) {
   const data = hojeISO()
   if (tipo === 'fornecedor') {
     const csv = gerarCsv(
@@ -344,10 +353,21 @@ function baixarCsv(tipo: TipoRelatorio, dados: Historico) {
   }
   if (tipo === 'comissoes') {
     const csv = gerarCsv(
-      ['Data', 'Produto', 'Fornecedor', 'Valor da venda (R$)', 'Percentual (%)', 'Comissão (R$)', 'Status', 'Data de pagamento'],
+      [
+        'Data',
+        'Produto',
+        ...(comVendedor ? ['Vendedor'] : []),
+        'Fornecedor',
+        'Valor da venda (R$)',
+        'Percentual (%)',
+        'Comissão (R$)',
+        'Status',
+        'Data de pagamento',
+      ],
       dados.vendas.map((v) => [
         formatarData(v.dataVenda),
         v.produtoNome,
+        ...(comVendedor ? [v.dono.nome] : []),
         v.produtoFornecedor,
         v.valorTotal,
         v.comissao.percentual,
@@ -360,10 +380,11 @@ function baixarCsv(tipo: TipoRelatorio, dados: Historico) {
     return
   }
   const csv = gerarCsv(
-    ['Data', 'Produto', 'Fornecedor', 'Categoria', 'Valor da venda (R$)', 'Observações'],
+    ['Data', 'Produto', ...(comVendedor ? ['Vendedor'] : []), 'Fornecedor', 'Categoria', 'Valor da venda (R$)', 'Observações'],
     dados.vendas.map((v) => [
       formatarData(v.dataVenda),
       v.produtoNome,
+      ...(comVendedor ? [v.dono.nome] : []),
       v.produtoFornecedor,
       v.produtoCategoria,
       v.valorTotal,

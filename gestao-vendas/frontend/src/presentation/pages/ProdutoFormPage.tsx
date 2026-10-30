@@ -1,8 +1,10 @@
 import { ArrowLeft } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { useProduto, useProdutos } from '@/application'
+import { useAuth, useProduto, useProdutos } from '@/application'
+import { MENSAGEM_SOMENTE_DONO, podeAlterar } from '@/domain'
 import { EstadoErro, ListaCarregando } from '@/presentation/components/EstadosDaTela'
+import { Alert, AlertDescription } from '@/presentation/components/ui/alert'
 import { Button } from '@/presentation/components/ui/button'
 import { ProdutoForm } from '@/presentation/forms/ProdutoForm'
 
@@ -27,7 +29,7 @@ function Moldura({ titulo, children }: { titulo: string; children: ReactNode }) 
 
 export function NovoProdutoPage() {
   const navigate = useNavigate()
-  const produtos = useProdutos()
+  const produtos = useProdutos({ somenteMeus: true })
   return (
     <Moldura titulo="Novo Produto">
       <ProdutoForm
@@ -42,12 +44,17 @@ export function NovoProdutoPage() {
 export function EditarProdutoPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const { usuario } = useAuth()
   const produto = useProduto(Number(id))
-  const produtos = useProdutos()
+  const produtos = useProdutos({ somenteMeus: true })
 
   return (
     <Moldura titulo="Editar Produto">
-      {produto.status === 'sucesso' ? (
+      {produto.status === 'sucesso' && !podeAlterar(usuario, produto.dados.dono) ? (
+        <Alert variant="destructive">
+          <AlertDescription>{MENSAGEM_SOMENTE_DONO}</AlertDescription>
+        </Alert>
+      ) : produto.status === 'sucesso' ? (
         <ProdutoForm
           produto={produto.dados}
           existentes={produtos.dados ?? []}

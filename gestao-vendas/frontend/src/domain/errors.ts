@@ -16,9 +16,9 @@ export class NaoAutenticadoError extends ErroDominio {
   }
 }
 
-/** Senha incorreta na tela de acesso. */
+/** Login ou senha incorretos na tela de acesso (a mensagem não diz qual dos dois). */
 export class CredenciaisInvalidasError extends ErroDominio {
-  constructor(message = 'Senha incorreta.') {
+  constructor(message = 'Login ou senha incorretos.') {
     super(message)
   }
 }
@@ -30,6 +30,20 @@ export class ValidacaoError extends ErroDominio {
   constructor(campos: Record<string, string>, message = 'Confira os campos destacados.') {
     super(message)
     this.campos = campos
+  }
+}
+
+/** Sem permissão para a operação (HTTP 403), ex.: o admin alterando o registro de outro usuário. */
+export class AcessoNegadoError extends ErroDominio {
+  constructor(message = 'Você não tem permissão para fazer isso.') {
+    super(message)
+  }
+}
+
+/** Senha provisória: a API só libera o resto depois da troca (HTTP 403 TROCA_DE_SENHA_OBRIGATORIA). */
+export class TrocaDeSenhaObrigatoriaError extends AcessoNegadoError {
+  constructor(message = 'Troque sua senha para continuar.') {
+    super(message)
   }
 }
 

@@ -1,9 +1,10 @@
-import { Bell, DatabaseBackup, Download, Info, Lock, ShieldCheck, UserRound, type LucideIcon } from 'lucide-react'
+import { Bell, DatabaseBackup, Download, Info, Lock, ShieldCheck, UserRound, Users, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { useExportarDados, usePreferencias } from '@/application'
-import { hojeISO, mensagemDoErro, type Preferencias } from '@/domain'
+import { useAuth, useExportarDados, usePreferencias } from '@/application'
+import { ehAdmin, hojeISO, mensagemDoErro, type Preferencias } from '@/domain'
+import { UsuariosPanel } from '@/presentation/components/UsuariosPanel'
 import { Button } from '@/presentation/components/ui/button'
 import { Card } from '@/presentation/components/ui/card'
 import { Label } from '@/presentation/components/ui/label'
@@ -13,11 +14,12 @@ import { PerfilForm } from '@/presentation/forms/PerfilForm'
 import { baixarArquivo } from '@/presentation/lib/download'
 import { cn } from '@/presentation/lib/utils'
 
-type Secao = 'perfil' | 'senha' | 'notificacoes' | 'backup' | 'sobre'
+type Secao = 'perfil' | 'senha' | 'usuarios' | 'notificacoes' | 'backup' | 'sobre'
 
-const SECOES: Array<{ secao: Secao; rotulo: string; icone: LucideIcon }> = [
+const SECOES: Array<{ secao: Secao; rotulo: string; icone: LucideIcon; somenteAdmin?: boolean }> = [
   { secao: 'perfil', rotulo: 'Perfil', icone: UserRound },
   { secao: 'senha', rotulo: 'Alterar senha', icone: Lock },
+  { secao: 'usuarios', rotulo: 'Usuários', icone: Users, somenteAdmin: true },
   { secao: 'notificacoes', rotulo: 'Notificações', icone: Bell },
   { secao: 'backup', rotulo: 'Backup', icone: DatabaseBackup },
   { secao: 'sobre', rotulo: 'Sobre o sistema', icone: Info },
@@ -34,16 +36,19 @@ const EQUIPE = [
 /** Configurações (quadro 8): menu interno à esquerda e o painel da seção escolhida. */
 export function ConfiguracoesPage() {
   const { secao } = useParams()
-  const atual = SECOES.find((s) => s.secao === secao)
+  const { usuario } = useAuth()
+  // "Usuários" só existe para o administrador: para o vendedor, a rota se comporta como inexistente.
+  const secoes = SECOES.filter((s) => !s.somenteAdmin || ehAdmin(usuario))
+  const atual = secoes.find((s) => s.secao === secao)
   if (!atual) return <Navigate to="/configuracoes/perfil" replace />
 
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold tracking-tight">Configurações</h1>
-      <div className="grid gap-4 md:grid-cols-[14rem_minmax(0,1fr)] md:items-start">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[14rem_minmax(0,1fr)] md:items-start">
         <nav aria-label="Seções de configurações" className="rounded-xl border bg-card p-2 shadow-xs">
           <ul className="flex gap-1 overflow-x-auto md:flex-col">
-            {SECOES.map((s) => {
+            {secoes.map((s) => {
               const ativo = s.secao === atual.secao
               return (
                 <li key={s.secao} className="shrink-0">
@@ -71,6 +76,7 @@ export function ConfiguracoesPage() {
           </h2>
           {atual.secao === 'perfil' ? <PerfilForm /> : null}
           {atual.secao === 'senha' ? <SecaoSenha /> : null}
+          {atual.secao === 'usuarios' ? <UsuariosPanel /> : null}
           {atual.secao === 'notificacoes' ? <SecaoNotificacoes /> : null}
           {atual.secao === 'backup' ? <SecaoBackup /> : null}
           {atual.secao === 'sobre' ? <SecaoSobre /> : null}
@@ -139,6 +145,7 @@ function SecaoNotificacoes() {
 
 function SecaoBackup() {
   const { exportar, exportando } = useExportarDados()
+  const { usuario } = useAuth()
 
   async function baixar() {
     try {
@@ -156,6 +163,7 @@ function SecaoBackup() {
     <div className="space-y-4 text-sm">
       <p className="text-muted-foreground">
         Baixe uma cópia dos produtos, vendas e comissões em um arquivo JSON. Guarde o arquivo em um lugar seguro.
+        {ehAdmin(usuario) ? ' Como administrador, a cópia inclui os dados de todos os usuários.' : null}
       </p>
       <Button onClick={() => void baixar()} disabled={exportando} className="w-full sm:w-auto">
         <Download aria-hidden="true" />

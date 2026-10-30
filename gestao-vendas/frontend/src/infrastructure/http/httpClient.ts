@@ -1,11 +1,13 @@
 import {
+  AcessoNegadoError,
   ErroInesperado,
   NaoAutenticadoError,
   NaoEncontradoError,
+  TrocaDeSenhaObrigatoriaError,
   ValidacaoError,
 } from '@/domain'
 
-export type Query = Record<string, string | number | undefined>
+export type Query = Record<string, string | number | boolean | undefined>
 
 export interface OpcoesRequisicao {
   /** Corpo JSON. */
@@ -30,6 +32,9 @@ export interface HttpClientConfig {
 }
 
 const METODOS_QUE_ALTERAM = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+/** `codigo` do 403 da API quando a senha é provisória. */
+export const CODIGO_TROCA_DE_SENHA = 'TROCA_DE_SENHA_OBRIGATORIA'
 
 export function montarUrl(baseUrl: string, caminho: string, query?: Query): string {
   const base = baseUrl.replace(/\/+$/, '')
@@ -135,6 +140,13 @@ export function createHttpClient({ baseUrl, fetchFn }: HttpClientConfig): HttpCl
     if (resposta.status === 401) throw new NaoAutenticadoError()
     if (resposta.status === 400 || resposta.status === 422) {
       throw new ValidacaoError(extrairErrosDeCampo(corpo), mensagemGeral(corpo))
+    }
+    if (resposta.status === 403) {
+      // Senha provisória: o guard da API bloqueia tudo até a troca.
+      if (ehObjeto(corpo) && corpo.codigo === CODIGO_TROCA_DE_SENHA) {
+        throw new TrocaDeSenhaObrigatoriaError(mensagemGeral(corpo))
+      }
+      throw new AcessoNegadoError(mensagemGeral(corpo))
     }
     if (resposta.status === 404) throw new NaoEncontradoError(mensagemGeral(corpo))
     throw new ErroInesperado(resposta.status >= 500 ? undefined : mensagemGeral(corpo))

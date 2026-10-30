@@ -11,7 +11,8 @@ import { formatarMoeda } from '@/presentation/lib/format'
 /** Registrar Venda (quadro 4). */
 export function NovaVendaPage() {
   const navigate = useNavigate()
-  const produtos = useProdutos({ somenteAtivos: true })
+  // Só os produtos do próprio usuário: o admin vê os de todos nas outras telas, mas vende apenas os seus.
+  const produtos = useProdutos({ somenteAtivos: true, somenteMeus: true })
   const { registrar } = useRegistrarVenda()
   const { preferencias } = usePreferencias()
 

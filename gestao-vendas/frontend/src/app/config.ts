@@ -1,5 +1,11 @@
 import type { Repositorios } from '@/domain'
-import { createHttpRepositorios, createMockRepositorios } from '@/infrastructure'
+import {
+  SENHA_EXEMPLO,
+  USUARIO_EXEMPLO,
+  VENDEDORA_EXEMPLO,
+  createHttpRepositorios,
+  createMockRepositorios,
+} from '@/infrastructure'
 
 /**
  * Composição: o único lugar que escolhe a implementação das portas.
@@ -18,5 +24,5 @@ export function criarRepositorios(): Repositorios {
 }
 
 export const dicaLogin = usarMock
-  ? 'Modo demonstração (dados em memória): entre com qualquer senha.'
+  ? `Modo demonstração (dados em memória): entre com "${USUARIO_EXEMPLO.login}" (administrador) ou "${VENDEDORA_EXEMPLO.login}" (vendedora) e a senha ${SENHA_EXEMPLO}.`
   : undefined

@@ -7,6 +7,7 @@ import {
   type ComissaoRepository,
   type DadosProduto,
   type DadosVenda,
+  type FiltroUsuarios,
   type FiltroVendas,
   type Periodo,
   type Produto,
@@ -15,20 +16,30 @@ import {
   type Resumo,
   type ResumoRepository,
   type Usuario,
+  type UsuarioRepository,
   type VendaDetalhada,
   type VendaRepository,
 } from '@/domain'
 import { criarPreferenciasLocais } from '../storage/preferenciasLocais'
-import { sessaoLocal } from '../storage/sessaoLocal'
 import { createHttpClient, type HttpClient, type HttpClientConfig, type OpcoesRequisicao } from './httpClient'
+
+/** Chave da versão de usuário único, que lembrava o usuário no localStorage. */
+const CHAVE_SESSAO_ANTIGA = 'gestao-vendas.usuario'
+
+/** A sessão é só o cookie HttpOnly da API; o estado é restaurado com GET /usuario. */
+function esquecerSessaoAntiga(): void {
+  try {
+    localStorage.removeItem(CHAVE_SESSAO_ANTIGA)
+  } catch {
+    // armazenamento indisponível: nada a limpar
+  }
+}
 
 function criarAuthHttp(http: HttpClient): AuthRepository {
   return {
-    async login(senha) {
+    async login(login, senha) {
       try {
-        const usuario = await http.post<Usuario>('/login', { json: { senha } })
-        sessaoLocal.salvar(usuario)
-        return usuario
+        return await http.post<Usuario>('/login', { json: { login, senha } })
       } catch (erro) {
         if (erro instanceof NaoAutenticadoError) throw new CredenciaisInvalidasError()
         throw erro
@@ -40,19 +51,26 @@ function criarAuthHttp(http: HttpClient): AuthRepository {
       } catch (erro) {
         if (!(erro instanceof NaoAutenticadoError)) throw erro
       } finally {
-        sessaoLocal.limpar()
+        esquecerSessaoAntiga()
       }
     },
+    obterSessao: () => http.get<Usuario>('/usuario'),
     async alterarSenha(senhaAtual, novaSenha) {
       await http.put<void>('/usuario/senha', { json: { senhaAtual, novaSenha } })
     },
-    async atualizarPerfil(nome) {
-      const usuario = await http.put<Usuario>('/usuario', { json: { nome } })
-      sessaoLocal.salvar(usuario)
-      return usuario
-    },
-    usuarioDaSessao: () => sessaoLocal.carregar(),
-    esquecerSessao: () => sessaoLocal.limpar(),
+    atualizarPerfil: (nome) => http.put<Usuario>('/usuario', { json: { nome } }),
+    esquecerSessao: esquecerSessaoAntiga,
+  }
+}
+
+function criarUsuarioHttp(http: HttpClient): UsuarioRepository {
+  return {
+    listar: (filtro: FiltroUsuarios = {}) =>
+      http.get<Usuario[]>('/usuarios', { query: { busca: filtro.busca, papel: filtro.papel, ativo: filtro.ativo } }),
+    criar: (dados) => http.post<Usuario>('/usuarios', { json: dados }),
+    atualizar: (id, dados) => http.put<Usuario>(`/usuarios/${id}`, { json: dados }),
+    desativar: (id) => http.delete<void>(`/usuarios/${id}`),
+    redefinirSenha: (id, novaSenha) => http.put<void>(`/usuarios/${id}/senha`, { json: { novaSenha } }),
   }
 }
 
@@ -89,6 +107,7 @@ function criarVendaHttp(http: HttpClient): VendaRepository {
           produto: filtro.produto,
           fornecedor: filtro.fornecedor,
           status: filtro.status,
+          usuario: filtro.usuario,
         },
       }),
     registrar: (dados, foto) => http.post<VendaDetalhada>('/vendas', corpoVenda(dados, foto)),
@@ -106,7 +125,8 @@ function criarComissaoHttp(http: HttpClient): ComissaoRepository {
 
 function criarResumoHttp(http: HttpClient): ResumoRepository {
   return {
-    obter: (periodo: Periodo = {}) => http.get<Resumo>('/resumo', { query: { de: periodo.de, ate: periodo.ate } }),
+    obter: (periodo: Periodo = {}) =>
+      http.get<Resumo>('/resumo', { query: { de: periodo.de, ate: periodo.ate, usuario: periodo.usuario } }),
   }
 }
 
@@ -114,6 +134,7 @@ export function createHttpRepositorios(config: HttpClientConfig): Repositorios {
   const http = createHttpClient(config)
   return {
     auth: criarAuthHttp(http),
+    usuarios: criarUsuarioHttp(http),
     produtos: criarProdutoHttp(http),
     vendas: criarVendaHttp(http),
     comissoes: criarComissaoHttp(http),

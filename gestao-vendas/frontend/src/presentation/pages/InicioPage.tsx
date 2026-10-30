@@ -1,25 +1,30 @@
 import { BadgeCheck, CalendarDays, CircleDollarSign, Clock, Info, Receipt, ShoppingCart } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useHistorico, usePreferencias, useResumo } from '@/application'
-import { comissoesPrevistas, evolucaoMensal, hojeISO, type FiltroVendas, type Periodo } from '@/domain'
+import { useAuth, useHistorico, usePreferencias, useResumo } from '@/application'
+import { comissoesPrevistas, ehAdmin, evolucaoMensal, hojeISO, type Id } from '@/domain'
 import { CartaoIndicador } from '@/presentation/components/CartaoIndicador'
 import { EstadoErro, EstadoVazio } from '@/presentation/components/EstadosDaTela'
 import { GraficoEvolucao, LegendaEvolucao } from '@/presentation/components/GraficoEvolucao'
+import { SeletorVendedor } from '@/presentation/components/SeletorVendedor'
 import { StatusComissaoBadge } from '@/presentation/components/StatusComissaoBadge'
 import { Alert, AlertDescription } from '@/presentation/components/ui/alert'
 import { Button } from '@/presentation/components/ui/button'
+import { Label } from '@/presentation/components/ui/label'
 import { Skeleton } from '@/presentation/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/presentation/components/ui/table'
 import { formatarData, formatarMoeda } from '@/presentation/lib/format'
 
-const TODO_PERIODO: Periodo = {}
-const SEM_FILTRO: FiltroVendas = {}
-
-/** Início do protótipo (quadro 2): 4 indicadores, gráfico de evolução e últimas vendas. */
+/**
+ * Início do protótipo (quadro 2): 4 indicadores, gráfico de evolução e últimas vendas.
+ * O administrador vê os números de todos e pode escolher um vendedor (RF16).
+ */
 export function InicioPage() {
-  const resumo = useResumo(TODO_PERIODO)
-  const historico = useHistorico(SEM_FILTRO)
+  const { usuario } = useAuth()
+  const admin = ehAdmin(usuario)
+  const [vendedor, setVendedor] = useState<Id | undefined>(undefined)
+  const resumo = useResumo({ usuario: vendedor })
+  const historico = useHistorico({ usuario: vendedor })
   const { preferencias } = usePreferencias()
   const hoje = hojeISO()
 
@@ -36,8 +41,14 @@ export function InicioPage() {
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Olá!</h1>
           <p className="text-sm text-muted-foreground">
-            <span className="hidden sm:inline">Aqui está um resumo das suas informações.</span>
-            <span className="sm:hidden">Resumo do período</span>
+            {admin ? (
+              <span>{vendedor === undefined ? 'Resumo de todos os vendedores.' : 'Resumo do vendedor escolhido.'}</span>
+            ) : (
+              <>
+                <span className="hidden sm:inline">Aqui está um resumo das suas informações.</span>
+                <span className="sm:hidden">Resumo do período</span>
+              </>
+            )}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -49,11 +60,20 @@ export function InicioPage() {
         </div>
       </div>
 
+      {admin ? (
+        <div className="grid max-w-xs gap-1.5">
+          <Label htmlFor="inicio-vendedor" className="text-muted-foreground">
+            Vendedor
+          </Label>
+          <SeletorVendedor id="inicio-vendedor" valor={vendedor} onChange={setVendedor} className="bg-card" />
+        </div>
+      ) : null}
+
       {preferencias.avisoPendentesNoInicio && pendentes > 0 ? (
         <Alert className="border-warning/30 bg-warning-muted/40">
           <Info aria-hidden="true" />
           <AlertDescription className="text-foreground">
-            Você tem {pendentes} {pendentes === 1 ? 'comissão pendente' : 'comissões pendentes'}.{' '}
+            {admin ? 'Há' : 'Você tem'} {pendentes} {pendentes === 1 ? 'comissão pendente' : 'comissões pendentes'}.{' '}
             <Link to="/comissoes" className="font-medium text-primary underline underline-offset-4">
               Ver comissões
             </Link>
@@ -159,6 +179,7 @@ export function InicioPage() {
                   <TableHead scope="col" className="sm:pl-5">
                     Produto
                   </TableHead>
+                  {admin ? <TableHead scope="col">Vendedor</TableHead> : null}
                   <TableHead scope="col">Data</TableHead>
                   <TableHead scope="col">Valor</TableHead>
                   <TableHead scope="col">Comissão</TableHead>
@@ -179,6 +200,7 @@ export function InicioPage() {
                         {v.produtoNome}
                       </Link>
                     </TableCell>
+                    {admin ? <TableCell className="max-w-24 truncate">{v.dono.nome}</TableCell> : null}
                     <TableCell className="text-muted-foreground tabular-nums">{formatarData(v.dataVenda)}</TableCell>
                     <TableCell className="tabular-nums">{formatarMoeda(v.valorTotal)}</TableCell>
                     <TableCell className="tabular-nums">{formatarMoeda(v.comissao.valor)}</TableCell>

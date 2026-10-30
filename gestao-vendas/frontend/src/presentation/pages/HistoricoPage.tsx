@@ -16,7 +16,12 @@ export function HistoricoPage() {
   const produtos = useProdutos()
   const paginaAtual = paginar(historico.dados?.vendas ?? [], pagina)
   const temFiltro = Boolean(
-    filtro.de || filtro.ate || filtro.produto !== undefined || filtro.fornecedor || filtro.status,
+    filtro.de ||
+      filtro.ate ||
+      filtro.produto !== undefined ||
+      filtro.fornecedor ||
+      filtro.status ||
+      filtro.usuario !== undefined,
   )
 
   return (
@@ -48,7 +53,7 @@ export function HistoricoPage() {
               <EstadoVazio
                 icone={FilterX}
                 titulo="Nenhuma venda com esses filtros"
-                descricao="Tente outro período, produto ou fornecedor."
+                descricao="Tente outro período, produto, fornecedor ou vendedor."
                 acao={
                   <Button variant="outline" onClick={() => aplicar({})}>
                     Limpar filtros
