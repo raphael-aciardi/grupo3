@@ -224,7 +224,7 @@ function PainelDoAdmin({ idLogado }: { idLogado: number }) {
           )
         ) : (
           <>
-            <div className="hidden overflow-x-auto rounded-lg border md:block">
+            <div className="hidden overflow-x-auto rounded-lg border xl:block">
               <Table>
                 <caption className="sr-only">Usuários cadastrados</caption>
                 <TableHeader>
@@ -233,7 +233,9 @@ function PainelDoAdmin({ idLogado }: { idLogado: number }) {
                     <TableHead scope="col">Login</TableHead>
                     <TableHead scope="col">Papel</TableHead>
                     <TableHead scope="col">Situação</TableHead>
-                    <TableHead scope="col">Desde</TableHead>
+                    <TableHead scope="col" className="hidden 2xl:table-cell">
+                      Desde
+                    </TableHead>
                     <TableHead scope="col" className="text-right">
                       Ações
                     </TableHead>
@@ -253,7 +255,7 @@ function PainelDoAdmin({ idLogado }: { idLogado: number }) {
                       <TableCell>
                         <SituacaoDoUsuario usuario={u} />
                       </TableCell>
-                      <TableCell className="tabular-nums">{formatarData(u.criadoEm.slice(0, 10))}</TableCell>
+                      <TableCell className="hidden tabular-nums 2xl:table-cell">{formatarData(u.criadoEm.slice(0, 10))}</TableCell>
                       <TableCell>
                         <AcoesDoUsuario usuario={u} {...acoes} />
                       </TableCell>
@@ -263,7 +265,7 @@ function PainelDoAdmin({ idLogado }: { idLogado: number }) {
               </Table>
             </div>
 
-            <ul className="divide-y rounded-lg border md:hidden" aria-label="Usuários cadastrados">
+            <ul className="divide-y rounded-lg border xl:hidden" aria-label="Usuários cadastrados">
               {paginaAtual.itens.map((u) => (
                 <li key={u.id} className="space-y-2 px-4 py-3">
                   <div className="flex items-start justify-between gap-2">
@@ -311,7 +313,11 @@ function PainelDoAdmin({ idLogado }: { idLogado: number }) {
         onFechar={() => setFormulario(null)}
         onSalvo={lista.recarregar}
       />
-      <RedefinirSenhaDialog usuario={paraRedefinir} onFechar={() => setParaRedefinir(null)} />
+      <RedefinirSenhaDialog
+        usuario={paraRedefinir}
+        onFechar={() => setParaRedefinir(null)}
+        onRedefinida={lista.recarregar}
+      />
 
       <ConfirmarAcaoDialog
         aberto={paraDesativar !== null}
@@ -379,9 +385,9 @@ interface AcoesProps {
 
 function AcoesDoUsuario({ usuario, idLogado, onEditar, onRedefinir, onDesativar, onReativar }: AcoesProps) {
   const proprio = usuario.id === idLogado
-  const botao = 'size-9 md:size-8'
+  const botao = 'size-9 xl:size-8'
   return (
-    <div className="flex items-center gap-2 md:justify-end">
+    <div className="flex items-center gap-2 xl:justify-end">
       <Button
         variant="outline"
         size="icon-sm"

@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
 import type { EditarUsuarioDados, FiltroUsuarios, Id, NovoUsuarioDados, Usuario } from '@/domain'
+import { useAuth } from '../auth/authContext'
 import { useRepositorios } from '../di/repositoriosContext'
 import {
   criarUsuario,
@@ -23,8 +24,18 @@ export function useUsuarios(filtro: FiltroUsuarios = {}) {
 /** Cadastra e edita usuários; erros de campo da API chegam como ValidacaoError. */
 export function useSalvarUsuario() {
   const repos = useRepositorios()
+  const { usuario: logado, atualizarUsuario } = useAuth()
+  const idLogado = logado?.id
   const criar = useCallback((dados: NovoUsuarioDados) => criarUsuario(repos, dados), [repos])
-  const editar = useCallback((id: Id, dados: EditarUsuarioDados) => editarUsuario(repos, id, dados), [repos])
+  const editar = useCallback(
+    async (id: Id, dados: EditarUsuarioDados) => {
+      const atualizado = await editarUsuario(repos, id, dados)
+      // Editou a própria conta: o menu do usuário mostra o novo nome sem recarregar.
+      if (atualizado.id === idLogado) atualizarUsuario(atualizado)
+      return atualizado
+    },
+    [repos, idLogado, atualizarUsuario],
+  )
   const acaoCriar = useAcao(criar)
   const acaoEditar = useAcao(editar)
   return {
@@ -49,7 +60,16 @@ export function useAlterarSituacaoUsuario() {
 
 export function useRedefinirSenha() {
   const repos = useRepositorios()
-  const operacao = useCallback((id: Id, novaSenha: string) => redefinirSenhaDoUsuario(repos, id, novaSenha), [repos])
+  const { usuario: logado, sessaoExpirada } = useAuth()
+  const idLogado = logado?.id
+  const operacao = useCallback(
+    async (id: Id, novaSenha: string) => {
+      await redefinirSenhaDoUsuario(repos, id, novaSenha)
+      // A API encerra as sessões do usuário: redefinir a própria senha derruba esta também.
+      if (id === idLogado) sessaoExpirada()
+    },
+    [repos, idLogado, sessaoExpirada],
+  )
   const { executar, executando } = useAcao(operacao)
   return { redefinir: executar, redefinindo: executando }
 }

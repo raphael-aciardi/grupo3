@@ -238,6 +238,19 @@ describe('Configurações > Usuários: gestão pelo administrador', () => {
     expect(await within(await screen.findByRole('table', { name: 'Usuários cadastrados' })).findByText('Ana Souza Lima')).toBeInTheDocument()
   })
 
+  it('ao editar a própria conta, o menu do usuário mostra o novo nome sem recarregar', async () => {
+    const { user, tabela } = await abrirUsuarios()
+
+    await user.click(within(linhaDe(tabela, 'Bruno Moreira')).getByRole('button', { name: 'Editar Bruno Moreira' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Editar usuário' })
+    const nome = within(dialogo).getByLabelText('Nome')
+    await user.clear(nome)
+    await user.type(nome, 'Bruno Esteves')
+    await user.click(within(dialogo).getByRole('button', { name: 'Salvar alterações' }))
+
+    expect(await screen.findByRole('button', { name: 'Menu do usuário Bruno Esteves' })).toBeInTheDocument()
+  })
+
   it('não deixa desativar a própria conta, mas desativa e reativa outro usuário pedindo confirmação', async () => {
     const { user, repos, tabela } = await abrirUsuarios()
 
@@ -283,9 +296,25 @@ describe('Configurações > Usuários: gestão pelo administrador', () => {
 
     expect(await screen.findByText('Senha de Ana Souza redefinida.')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Redefinir senha' })).not.toBeInTheDocument())
+    // A lista recarrega e já mostra que a senha é provisória.
+    expect(await within(linhaDe(tabela, 'Ana Souza')).findByText('Senha provisória')).toBeInTheDocument()
     await repos.auth.logout()
     await expect(repos.auth.login(LOGIN_VENDEDORA, SENHA_EXEMPLO)).rejects.toThrow()
     await expect(repos.auth.login(LOGIN_VENDEDORA, PROVISORIA)).resolves.toMatchObject({ deveTrocarSenha: true })
+  })
+
+  it('ao redefinir a própria senha, a sessão acaba e o próximo acesso pede a troca', async () => {
+    const { user, repos, tabela } = await abrirUsuarios()
+    await user.click(within(linhaDe(tabela, 'Bruno Moreira')).getByRole('button', { name: 'Redefinir senha de Bruno Moreira' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Redefinir senha' })
+
+    await user.type(within(dialogo).getByLabelText('Senha provisória'), PROVISORIA)
+    await user.type(within(dialogo).getByLabelText('Confirmar senha provisória'), PROVISORIA)
+    await user.click(within(dialogo).getByRole('button', { name: 'Redefinir senha' }))
+
+    expect(await screen.findByRole('heading', { name: 'Acesso ao Sistema' })).toBeInTheDocument()
+    expect(await screen.findByText(/Entre de novo com a senha provisória/)).toBeInTheDocument()
+    await expect(repos.auth.obterSessao()).rejects.toThrow()
   })
 
   it('mostra o erro e deixa tentar de novo quando a lista não carrega', async () => {

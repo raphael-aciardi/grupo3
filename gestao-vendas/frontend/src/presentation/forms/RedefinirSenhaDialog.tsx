@@ -3,7 +3,7 @@ import { AlertCircle } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useRedefinirSenha } from '@/application'
+import { useAuth, useRedefinirSenha } from '@/application'
 import { redefinirSenhaSchema, type RedefinirSenhaDados, type Usuario } from '@/domain'
 import { BotaoEnviar } from '@/presentation/components/BotaoEnviar'
 import { Alert, AlertDescription } from '@/presentation/components/ui/alert'
@@ -23,20 +23,23 @@ import { aplicarErrosDoServidor } from '@/presentation/lib/errosDoServidor'
 interface RedefinirSenhaDialogProps {
   usuario: Usuario | null
   onFechar: () => void
+  /** Chamado depois de redefinir, para recarregar a lista (a senha passa a ser provisória). */
+  onRedefinida: () => void
 }
 
 /** O admin define uma senha provisória; a pessoa precisa trocá-la no próximo acesso. */
-export function RedefinirSenhaDialog({ usuario, onFechar }: RedefinirSenhaDialogProps) {
+export function RedefinirSenhaDialog({ usuario, onFechar, onRedefinida }: RedefinirSenhaDialogProps) {
   return (
     <Dialog open={usuario !== null} onOpenChange={(aberto) => !aberto && onFechar()}>
       <DialogContent>
-        {usuario ? <Conteudo key={usuario.id} usuario={usuario} onFechar={onFechar} /> : null}
+        {usuario ? <Conteudo key={usuario.id} usuario={usuario} onFechar={onFechar} onRedefinida={onRedefinida} /> : null}
       </DialogContent>
     </Dialog>
   )
 }
 
-function Conteudo({ usuario, onFechar }: { usuario: Usuario; onFechar: () => void }) {
+function Conteudo({ usuario, onFechar, onRedefinida }: RedefinirSenhaDialogProps & { usuario: Usuario }) {
+  const { usuario: logado } = useAuth()
   const { redefinir, redefinindo } = useRedefinirSenha()
   const [erroGeral, setErroGeral] = useState<string | null>(null)
   const form = useForm<RedefinirSenhaDados>({
@@ -49,8 +52,12 @@ function Conteudo({ usuario, onFechar }: { usuario: Usuario; onFechar: () => voi
     try {
       await redefinir(usuario.id, dados.novaSenha)
       toast.success(`Senha de ${usuario.nome} redefinida.`, {
-        description: 'Passe a senha provisória para a pessoa; ela troca no próximo acesso.',
+        description:
+          usuario.id === logado?.id
+            ? 'Entre de novo com a senha provisória para escolher a definitiva.'
+            : 'Passe a senha provisória para a pessoa; ela troca no próximo acesso.',
       })
+      onRedefinida()
       onFechar()
     } catch (erro) {
       setErroGeral(aplicarErrosDoServidor(erro, form.setError, ['novaSenha', 'confirmacao']))
