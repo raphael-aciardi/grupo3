@@ -17,8 +17,10 @@ export function removerParametroDoRewrite(req: Pick<Request, 'url'>): void {
     url.searchParams.delete(PARAMETRO_DO_REWRITE);
     req.url = `${url.pathname}${url.search}`;
   }
-  // O runtime da Vercel pode deixar req.query pronto; o Express 5 então não o recalcula da URL.
-  const query = Object.getOwnPropertyDescriptor(req, 'query')?.value as unknown;
+  // O runtime da Vercel define req.query na própria requisição (um getter que guardou a URL
+  // original), escondendo o getter do Express 5, que lê req.url. Sem ele, a query sai da URL limpa.
+  if (Object.hasOwn(req, 'query') && Reflect.deleteProperty(req, 'query')) return;
+  const query = (req as { query?: unknown }).query;
   if (typeof query === 'object' && query !== null) {
     delete (query as Record<string, unknown>)[PARAMETRO_DO_REWRITE];
   }
