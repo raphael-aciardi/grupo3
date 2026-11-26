@@ -17,6 +17,7 @@
     "test:e2e:api": "npm --prefix gestao-vendas/backend run test:e2e",
     "migrate:api": "npm --prefix gestao-vendas/backend run prisma:migrate",
     "seed:api": "npm --prefix gestao-vendas/backend run seed",
-    "seed:demo:api": "npm --prefix gestao-vendas/backend run seed:demo"
+    "seed:demo:api": "npm --prefix gestao-vendas/backend run seed:demo",
+    "usuario:criar:api": "npm --prefix gestao-vendas/backend run usuario:criar --"
   }
 }

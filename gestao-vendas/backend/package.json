@@ -26,6 +26,7 @@
     "prisma:deploy": "prisma migrate deploy",
     "seed": "prisma db seed",
     "seed:demo": "tsx prisma/seed-demo.ts",
+    "usuario:criar": "tsx prisma/criar-usuario.ts",
     "vercel-build": "prisma generate && prisma migrate deploy && nest build"
   },
   "prisma": {

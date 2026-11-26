@@ -24,6 +24,27 @@ export function loginValido(login: string): boolean {
   return FORMATO_LOGIN.test(login);
 }
 
+/**
+ * Mesmas regras dos DTOs da API (nome 2-80, login no formato, senha 6-72), para
+ * scripts de linha de comando que gravam usuários sem passar pelo ValidationPipe.
+ * Devolve os erros por campo (vazio = válido). O login já deve vir normalizado.
+ */
+export function validarNovoUsuario(dados: {
+  nome: string;
+  login: string;
+  senha: string;
+}): Record<string, string> {
+  const erros: Record<string, string> = {};
+  const nome = dados.nome.trim();
+  if (nome.length < 2) erros.nome = 'Informe o nome (pelo menos 2 letras)';
+  else if (nome.length > 80) erros.nome = 'Use no máximo 80 caracteres';
+  if (!loginValido(dados.login)) erros.login = MENSAGEM_FORMATO_LOGIN;
+  if (dados.senha.length < 6) erros.senha = 'A senha deve ter pelo menos 6 caracteres';
+  // O bcrypt considera só os primeiros 72 bytes.
+  else if (dados.senha.length > 72) erros.senha = 'Use no máximo 72 caracteres';
+  return erros;
+}
+
 export interface EstadoAdmin {
   papel: PapelUsuario;
   ativo: boolean;

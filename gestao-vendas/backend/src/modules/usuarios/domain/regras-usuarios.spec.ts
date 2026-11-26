@@ -3,8 +3,10 @@ import {
   conferirMudancaDeAcesso,
   loginValido,
   MENSAGEM_AUTOPROTECAO,
+  MENSAGEM_FORMATO_LOGIN,
   MENSAGEM_ULTIMO_ADMIN,
   normalizarLogin,
+  validarNovoUsuario,
 } from './regras-usuarios';
 
 function erroDe(fn: () => void): ErroValidacao {
@@ -30,6 +32,23 @@ describe('login', () => {
     expect(loginValido('joão')).toBe(false);
     expect(loginValido('ana souza')).toBe(false);
     expect(loginValido('Ana')).toBe(false);
+  });
+});
+
+describe('validarNovoUsuario', () => {
+  it('aceita dados dentro das regras da API', () => {
+    expect(validarNovoUsuario({ nome: 'Ana Souza', login: 'ana', senha: 'segredo' })).toEqual({});
+  });
+
+  it('aponta cada campo inválido', () => {
+    expect(validarNovoUsuario({ nome: ' A ', login: 'jo ão', senha: '123' })).toEqual({
+      nome: 'Informe o nome (pelo menos 2 letras)',
+      login: MENSAGEM_FORMATO_LOGIN,
+      senha: 'A senha deve ter pelo menos 6 caracteres',
+    });
+    expect(
+      validarNovoUsuario({ nome: 'x'.repeat(81), login: 'ana', senha: 's'.repeat(73) }),
+    ).toEqual({ nome: 'Use no máximo 80 caracteres', senha: 'Use no máximo 72 caracteres' });
   });
 });
 

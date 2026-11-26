@@ -13,6 +13,7 @@ backend/
     migrations/                Prisma Migrate (inclui CHECKs do SDD)
     seed.ts                    cria o primeiro administrador (LOGIN_INICIAL, SENHA_INICIAL)
     seed-demo.ts               opcional: 5 produtos do protótipo + vendas, e um vendedor de demonstração
+    criar-usuario.ts           cria um usuário perguntando no terminal (npm run usuario:criar)
   src/
     main.ts                    servidor local (porta 3000)
     serverless.ts              handler da função da Vercel (reaproveita a app)
@@ -114,8 +115,13 @@ cp .env.example .env           # e preencha
 npx prisma migrate deploy      # aplica as migrations (ou: npm run prisma:migrate em dev)
 npm run seed                   # cria o primeiro admin (login LOGIN_INICIAL, padrão "admin")
 npm run seed:demo              # opcional: produtos e vendas, e o vendedor "vendedor.demo"
+npm run usuario:criar          # opcional: cria um usuário (admin ou vendedor) perguntando os dados
 npm run start:dev              # http://localhost:3000/api
 ```
+
+`usuario:criar` pergunta nome, login, papel e senha (digitada sem aparecer), mostra em qual
+banco vai gravar e pede confirmação. Sem usuários no banco, o primeiro é sempre administrador.
+Ele usa o `.env` desta pasta ou o arquivo passado com `--env`.
 
 No front, use a API real com `VITE_USE_MOCK=false` (o proxy do Vite manda `/api` para a porta 3000):
 
@@ -177,9 +183,11 @@ Passos:
    da função. Se o projeto tiver `BLOB_READ_WRITE_TOKEN`, ele também funciona.
 4. Não defina `NODE_ENV=production` no painel (o `npm ci` do build pularia as devDependencies);
    na Vercel (`VERCEL=1`) a API já se comporta como produção (cookie `Secure`, Swagger desligado,
-   Blob obrigatório). Para criar o primeiro administrador, rode o seed
-   uma vez a partir da sua máquina apontando para o banco de produção:
-   `DATABASE_URL=... DATABASE_URL_UNPOOLED=... SENHA_INICIAL=... npm run seed` (depois apague `SENHA_INICIAL`).
+   Blob obrigatório). Para criar o primeiro administrador (ou um usuário de teste), da raiz do
+   repositório, já vinculada ao projeto com `vercel link`:
+   `vercel env pull gestao-vendas/backend/.env.producao --environment production`, depois
+   `npm run usuario:criar:api -- --env .env.producao`, e por fim apague
+   `gestao-vendas/backend/.env.producao`, que guarda as credenciais do banco.
 5. Faça o deploy. O front usa a API em `/api` (mesmo domínio, cookie sem CORS).
 
 **Migração para vários usuários** (`20261027120000_usuarios`): o usuário que já existia vira
